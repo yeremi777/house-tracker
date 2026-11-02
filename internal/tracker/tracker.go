@@ -84,11 +84,11 @@ func (t *Tracker) Enqueue(ctx context.Context, phone Phone, houseType HouseType)
 	if houseType == (HouseType{}) {
 		return errors.New("house type is required")
 	}
-	known, err := t.isKnownChat(ctx, phone)
+	chatted, err := t.hasChat(ctx, phone)
 	if err != nil {
 		return err
 	}
-	if known {
+	if chatted {
 		return fmt.Errorf("%w: %s", ErrExistingChat, phone)
 	}
 	res, err := t.db.ExecContext(ctx,
@@ -115,15 +115,6 @@ func (t *Tracker) RecordKnownChats(ctx context.Context, phones []Phone) error {
 	return nil
 }
 
-func (t *Tracker) isKnownChat(ctx context.Context, phone Phone) (bool, error) {
-	var known bool
-	err := t.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?)`, phone.e164).Scan(&known)
-	if err != nil {
-		return false, fmt.Errorf("look up known chat %s: %w", phone, err)
-	}
-	return known, nil
-}
-
 func (t *Tracker) Conversation(ctx context.Context, phone Phone) (Conversation, error) {
 	return Conversation{}, errors.New("not implemented")
 }
@@ -131,4 +122,48 @@ func (t *Tracker) Conversation(ctx context.Context, phone Phone) (Conversation, 
 // WaitingOnYou lists Contacts whose latest message came from the owner, oldest first.
 func (t *Tracker) WaitingOnYou(ctx context.Context) ([]Waiting, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (t *Tracker) setStatus(ctx context.Context, phone Phone, from, to string) error {
+	res, err := t.db.ExecContext(ctx, `UPDATE contact SET status = ? WHERE phone = ? AND status = ?`, to, phone.e164, from)
+	if err != nil {
+		return fmt.Errorf("move %s from %s to %s: %w", phone, from, to, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return fmt.Errorf("move %s from %s to %s: contact is no longer %s", phone, from, to, from)
+	}
+	return nil
+}
+
+// hasChat reports whether the number chatted with the account before its Opener.
+func (t *Tracker) hasChat(ctx context.Context, phone Phone) (bool, error) {
+	var chatted bool
+	err := t.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?1) OR EXISTS (SELECT 1 FROM message WHERE phone = ?1)`,
+		phone.e164).Scan(&chatted)
+	if err != nil {
+		return false, fmt.Errorf("look up chat history of %s: %w", phone, err)
+	}
+	return chatted, nil
+}
+
+func (t *Tracker) recordOpener(ctx context.Context, m Message) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO message (id, phone, direction, body, at) VALUES (?, ?, 'out', ?, ?)`,
+		m.ID, m.Phone.e164, m.Text, m.At.UnixMilli()); err != nil {
+		return fmt.Errorf("record opener to %s: %w", m.Phone, err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE contact SET status = 'sent', opener_sent_at = ? WHERE phone = ? AND status = 'sending'`,
+		m.At.UnixMilli(), m.Phone.e164); err != nil {
+		return fmt.Errorf("mark %s sent: %w", m.Phone, err)
+	}
+	return tx.Commit()
 }
