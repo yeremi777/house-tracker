@@ -162,15 +162,9 @@ func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner
 }
 
 func (c *Client) recordHistory(ctx context.Context, tr *tracker.Tracker, e *events.HistorySync) {
-	chats := knownChats(e.Data)
-	lidOnly := 0
-	for _, conv := range e.Data.GetConversations() {
-		if jid, err := types.ParseJID(conv.GetID()); err == nil && jid.Server == types.HiddenUserServer && conv.GetPnJID() == "" {
-			lidOnly++
-		}
-	}
-	log.Printf("history %s chunk %d: %d chats, %d recorded as existing, %d by lid without a phone number",
-		e.Data.GetSyncType(), e.Data.GetChunkOrder(), len(e.Data.GetConversations()), len(chats), lidOnly)
+	chats, unresolved := knownChats(ctx, e.Data, c.cli.Store.LIDs)
+	log.Printf("history %s chunk %d: %d chats, %d recorded as existing, %d by lid with no known phone number",
+		e.Data.GetSyncType(), e.Data.GetChunkOrder(), len(e.Data.GetConversations()), len(chats), unresolved)
 	if err := tr.RecordKnownChats(ctx, chats); err != nil {
 		log.Printf("record chat history: %v", err)
 	}

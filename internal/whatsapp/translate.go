@@ -105,18 +105,29 @@ func labelled(label, detail string) string {
 	return strings.TrimSpace(label + " " + detail)
 }
 
-// knownChats lists the Indonesian numbers that have a one-to-one chat in a history sync.
-func knownChats(hs *waHistorySync.HistorySync) []tracker.Phone {
-	var phones []tracker.Phone
+// knownChats lists the Indonesian numbers that have a one-to-one chat in a history sync,
+// and counts the chats addressed by a LID whose phone number neither the chunk nor the store knows.
+func knownChats(ctx context.Context, hs *waHistorySync.HistorySync, lids pnResolver) ([]tracker.Phone, int) {
+	pnByLID := map[string]string{}
+	for _, m := range hs.GetPhoneNumberToLidMappings() {
+		pnByLID[m.GetLidJID()] = m.GetPnJID()
+	}
+	var (
+		phones     []tracker.Phone
+		unresolved int
+	)
 	for _, conv := range hs.GetConversations() {
 		jid, err := types.ParseJID(conv.GetID())
 		if err != nil {
 			continue
 		}
 		if jid.Server == types.HiddenUserServer {
-			if jid, err = types.ParseJID(conv.GetPnJID()); err != nil {
+			pn, ok := historyPhone(ctx, jid, conv.GetPnJID(), pnByLID, lids)
+			if !ok {
+				unresolved++
 				continue
 			}
+			jid = pn
 		}
 		if jid.Server != types.DefaultUserServer {
 			continue
@@ -125,5 +136,15 @@ func knownChats(hs *waHistorySync.HistorySync) []tracker.Phone {
 			phones = append(phones, p)
 		}
 	}
-	return phones
+	return phones, unresolved
+}
+
+func historyPhone(ctx context.Context, lid types.JID, convPN string, pnByLID map[string]string, lids pnResolver) (types.JID, bool) {
+	for _, raw := range []string{convPN, pnByLID[lid.String()]} {
+		if pn, err := types.ParseJID(raw); raw != "" && err == nil && pn.Server == types.DefaultUserServer {
+			return pn, true
+		}
+	}
+	pn, err := lids.GetPNForLID(ctx, lid)
+	return pn, err == nil && pn.Server == types.DefaultUserServer
 }

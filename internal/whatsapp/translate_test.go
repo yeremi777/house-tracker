@@ -121,12 +121,34 @@ func TestKnownChatsReadsOneToOneChatsFromHistory(t *testing.T) {
 		{ID: proto.String("555@lid"), PnJID: proto.String("6282222222222@s.whatsapp.net")},
 		{ID: proto.String("1203630@g.us")},
 		{ID: proto.String("6591234567@s.whatsapp.net")},
-		{ID: proto.String("777@lid")},
 	}}
 
-	got := knownChats(hs)
+	got, unresolved := knownChats(context.Background(), hs, fakeLIDs{})
+
+	if len(got) != 2 || got[0].String() != "+6281111111111" || got[1].String() != "+6282222222222" || unresolved != 0 {
+		t.Errorf("known chats = %v, %d unresolved; want +6281111111111 and +6282222222222, 0 unresolved", got, unresolved)
+	}
+}
+
+func TestKnownChatsResolvesLIDOnlyChats(t *testing.T) {
+	hs := &waHistorySync.HistorySync{
+		Conversations: []*waHistorySync.Conversation{
+			{ID: proto.String("111@lid")},
+			{ID: proto.String("222@lid")},
+			{ID: proto.String("333@lid")},
+		},
+		PhoneNumberToLidMappings: []*waHistorySync.PhoneNumberToLIDMapping{
+			{PnJID: proto.String("6281111111111@s.whatsapp.net"), LidJID: proto.String("111@lid")},
+		},
+	}
+	stored := fakeLIDs{types.NewJID("222", types.HiddenUserServer): types.NewJID("6282222222222", types.DefaultUserServer)}
+
+	got, unresolved := knownChats(context.Background(), hs, stored)
 
 	if len(got) != 2 || got[0].String() != "+6281111111111" || got[1].String() != "+6282222222222" {
-		t.Errorf("known chats = %v, want +6281111111111 and +6282222222222", got)
+		t.Errorf("known chats = %v, want +6281111111111 from the chunk and +6282222222222 from the store", got)
+	}
+	if unresolved != 1 {
+		t.Errorf("unresolved = %d, want 1", unresolved)
 	}
 }
