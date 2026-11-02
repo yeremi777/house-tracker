@@ -167,3 +167,21 @@ func (t *Tracker) recordOpener(ctx context.Context, m Message) error {
 	}
 	return tx.Commit()
 }
+
+// openersSince counts the Openers sent at or after since, and returns the time of the latest Opener ever sent.
+func (t *Tracker) openersSince(ctx context.Context, since time.Time) (int, time.Time, error) {
+	var (
+		count  int
+		lastMs sql.NullInt64
+	)
+	err := t.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FILTER (WHERE opener_sent_at >= ?), MAX(opener_sent_at) FROM contact`,
+		since.UnixMilli()).Scan(&count, &lastMs)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("count openers: %w", err)
+	}
+	if !lastMs.Valid {
+		return count, time.Time{}, nil
+	}
+	return count, time.UnixMilli(lastMs.Int64), nil
+}

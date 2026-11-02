@@ -66,24 +66,32 @@ type Runner struct {
 	whatsapp WhatsApp
 	notifier Notifier
 	policy   Policy
+	gap      time.Duration
 }
 
 func NewRunner(t *Tracker, wa WhatsApp, n Notifier, p Policy) (*Runner, error) {
 	if err := p.validate(); err != nil {
 		return nil, fmt.Errorf("invalid policy: %w", err)
 	}
-	return &Runner{tracker: t, whatsapp: wa, notifier: n, policy: p}, nil
+	return &Runner{tracker: t, whatsapp: wa, notifier: n, policy: p, gap: between(p.GapMin, p.GapMax)}, nil
 }
 
 // SendNext sends the next queued Opener when the Policy allows it, and returns when to call it again.
 func (r *Runner) SendNext(ctx context.Context) (time.Time, error) {
 	t := r.tracker
 	now := t.clock.Now()
+	earliest, err := r.earliestSend(ctx, now)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if earliest.After(now) {
+		return earliest, nil
+	}
 	var (
 		phone     Phone
 		houseType HouseType
 	)
-	err := t.db.QueryRowContext(ctx,
+	err = t.db.QueryRowContext(ctx,
 		`SELECT phone, house_type FROM contact WHERE status = 'queued' ORDER BY queued_at, phone LIMIT 1`,
 	).Scan(&phone.e164, &houseType.name)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -109,7 +117,34 @@ func (r *Runner) SendNext(ctx context.Context) (time.Time, error) {
 	if err := t.recordOpener(ctx, sent); err != nil {
 		return time.Time{}, err
 	}
-	return sent.At, nil
+	r.gap = between(r.policy.GapMin, r.policy.GapMax)
+	return r.earliestSend(ctx, sent.At)
+}
+
+// earliestSend is the first moment at or after now that the send window, the daily cap, and the gap allow an Opener.
+func (r *Runner) earliestSend(ctx context.Context, now time.Time) (time.Time, error) {
+	local := now.In(wib)
+	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wib)
+	windowStart := dayStart.Add(time.Duration(r.policy.SendFrom) * time.Hour)
+	windowEnd := dayStart.Add(time.Duration(r.policy.SendUntil) * time.Hour)
+	tomorrow := windowStart.AddDate(0, 0, 1)
+	switch {
+	case now.Before(windowStart):
+		return windowStart, nil
+	case !now.Before(windowEnd):
+		return tomorrow, nil
+	}
+	sentToday, lastSent, err := r.tracker.openersSince(ctx, dayStart)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if sentToday >= r.policy.DailyCap {
+		return tomorrow, nil
+	}
+	if gapEnd := lastSent.Add(r.gap); gapEnd.After(now) {
+		return gapEnd, nil
+	}
+	return now, nil
 }
 
 func (r *Runner) skipReason(ctx context.Context, phone Phone) (string, error) {

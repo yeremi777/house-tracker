@@ -153,3 +153,12 @@ func (h *harness) sendNext(t *testing.T) time.Time {
 	}
 	return next
 }
+
+func (h *harness) restart(t *testing.T) {
+	t.Helper()
+	r, err := tracker.NewRunner(h.tracker, h.whatsapp, h.notifier, testPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.runner = r
+}

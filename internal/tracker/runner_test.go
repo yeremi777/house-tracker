@@ -125,3 +125,84 @@ func TestNewRunnerRefusesAnInvalidPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestSendNextWaitsForTheSendWindow(t *testing.T) {
+	for _, c := range []struct {
+		now, want time.Time
+	}{
+		{at(3, 7, 30), at(3, 8, 0)},
+		{at(3, 20, 0), at(4, 8, 0)},
+		{at(3, 23, 59), at(4, 8, 0)},
+		{at(3, 0, 30), at(3, 8, 0)},
+	} {
+		h := newHarness(t, c.now, testPolicy())
+		h.enqueue(t, "081234567890", tracker.Kost)
+		if next := h.sendNext(t); !next.Equal(c.want) {
+			t.Errorf("at %v next = %v, want %v", c.now, next, c.want)
+		}
+		if len(h.whatsapp.sent) != 0 {
+			t.Errorf("at %v sent %q, want nothing", c.now, h.whatsapp.sent)
+		}
+	}
+}
+
+func TestSendNextKeepsARandomGapBetweenOpeners(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	for _, raw := range []string{"081111111111", "082222222222", "083333333333", "084444444444"} {
+		h.enqueue(t, raw, tracker.Kost)
+	}
+	for sent := 1; sent <= 4; sent++ {
+		sentAt := h.clock.now
+		next := h.sendNext(t)
+		if gap := next.Sub(sentAt); gap < 60*time.Second || gap > 180*time.Second {
+			t.Fatalf("gap after opener %d = %v, want 60s..180s", sent, gap)
+		}
+		h.clock.now = next.Add(-time.Second)
+		if again := h.sendNext(t); !again.Equal(next) || len(h.whatsapp.sent) != sent {
+			t.Fatalf("one second early: next = %v, sent %d; want %v and %d", again, len(h.whatsapp.sent), next, sent)
+		}
+		h.clock.now = next
+	}
+}
+
+func TestSendNextKeepsTheGapAcrossARestart(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	h.enqueue(t, "081111111111", tracker.Kost)
+	h.enqueue(t, "082222222222", tracker.Kost)
+	h.sendNext(t)
+
+	h.restart(t)
+	h.clock.now = at(3, 9, 0).Add(59 * time.Second)
+	next := h.sendNext(t)
+
+	if len(h.whatsapp.sent) != 1 {
+		t.Errorf("sent %d openers within the minimum gap after restart, want 1", len(h.whatsapp.sent))
+	}
+	if next.Before(at(3, 9, 1)) {
+		t.Errorf("next = %v, want at or after 09:01", next)
+	}
+}
+
+func TestSendNextStopsAtTheDailyCapUntilTomorrowsWindow(t *testing.T) {
+	policy := testPolicy()
+	policy.DailyCap = 2
+	h := newHarness(t, at(3, 19, 0), policy)
+	for _, raw := range []string{"081111111111", "082222222222", "083333333333"} {
+		h.enqueue(t, raw, tracker.Kost)
+	}
+
+	h.clock.now = h.sendNext(t)
+	if next := h.sendNext(t); !next.Equal(at(4, 8, 0)) {
+		t.Fatalf("after the capped opener: next = %v, want tomorrow 08:00", next)
+	}
+	h.clock.now = at(3, 19, 30)
+	if next := h.sendNext(t); !next.Equal(at(4, 8, 0)) || len(h.whatsapp.sent) != 2 {
+		t.Fatalf("at 19:30: next = %v, sent %d; want tomorrow 08:00 and 2", next, len(h.whatsapp.sent))
+	}
+
+	h.clock.now = at(4, 8, 0)
+	h.sendNext(t)
+	if len(h.whatsapp.sent) != 3 {
+		t.Errorf("next morning sent %d, want 3", len(h.whatsapp.sent))
+	}
+}
