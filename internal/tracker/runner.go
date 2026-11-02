@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"time"
 )
 
@@ -201,7 +202,36 @@ func between(lo, hi time.Duration) time.Duration {
 
 // Receive records a message seen on the account and alerts on a Contact's reply.
 func (r *Runner) Receive(ctx context.Context, m Message) error {
-	return errors.New("not implemented")
+	if m.Phone == (Phone{}) || m.ID == "" || (m.Direction != Incoming && m.Direction != Outgoing) {
+		return fmt.Errorf("receive: incomplete message %+v", m)
+	}
+	name, isNew, err := r.tracker.recordMessage(ctx, m)
+	if err != nil || !isNew || m.Direction != Incoming {
+		return err
+	}
+	if err := r.notifier.Notify(ctx, replyAlert(name, m)); err != nil {
+		return fmt.Errorf("alert reply from %s: %w", m.Phone, err)
+	}
+	return r.tracker.markAlerted(ctx, []Phone{m.Phone}, r.tracker.clock.Now())
+}
+
+func displayName(name string, phone Phone) string {
+	if name != "" {
+		return name
+	}
+	return phone.e164
+}
+
+func waLink(phone Phone) string {
+	return "https://wa.me/" + strings.TrimPrefix(phone.e164, "+")
+}
+
+func replyAlert(name string, m Message) string {
+	text := m.Text
+	if text == "" && m.Location != nil {
+		text = "(shared a location)"
+	}
+	return fmt.Sprintf("%s replied:\n%s\n%s", displayName(name, m.Phone), text, waLink(m.Phone))
 }
 
 // CatchUpDone sends one summary of the replies that arrived while the service was off.

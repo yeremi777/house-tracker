@@ -116,12 +116,86 @@ func (t *Tracker) RecordKnownChats(ctx context.Context, phones []Phone) error {
 }
 
 func (t *Tracker) Conversation(ctx context.Context, phone Phone) (Conversation, error) {
-	return Conversation{}, errors.New("not implemented")
+	c := Conversation{Phone: phone}
+	err := t.db.QueryRowContext(ctx, `SELECT name FROM contact WHERE phone = ?`, phone.e164).Scan(&c.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, nil
+	}
+	if err != nil {
+		return Conversation{}, fmt.Errorf("look up contact %s: %w", phone, err)
+	}
+	rows, err := t.db.QueryContext(ctx,
+		`SELECT id, direction, body, at FROM message WHERE phone = ? ORDER BY at, rowid`, phone.e164)
+	if err != nil {
+		return Conversation{}, fmt.Errorf("read messages of %s: %w", phone, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m := Message{Phone: phone, Direction: Incoming}
+		var (
+			direction string
+			atMs      int64
+		)
+		if err := rows.Scan(&m.ID, &direction, &m.Text, &atMs); err != nil {
+			return Conversation{}, err
+		}
+		if direction == "out" {
+			m.Direction = Outgoing
+		}
+		m.At = time.UnixMilli(atMs)
+		c.Messages = append(c.Messages, m)
+	}
+	if err := rows.Err(); err != nil {
+		return Conversation{}, err
+	}
+	locs, err := t.db.QueryContext(ctx,
+		`SELECT lat, lng, maps_url FROM location WHERE phone = ? ORDER BY id`, phone.e164)
+	if err != nil {
+		return Conversation{}, fmt.Errorf("read locations of %s: %w", phone, err)
+	}
+	defer locs.Close()
+	for locs.Next() {
+		var (
+			lat, lng sql.NullFloat64
+			loc      Location
+		)
+		if err := locs.Scan(&lat, &lng, &loc.MapsURL); err != nil {
+			return Conversation{}, err
+		}
+		if lat.Valid && lng.Valid {
+			loc.Coordinates = &Coordinates{Lat: lat.Float64, Lng: lng.Float64}
+		}
+		c.Locations = append(c.Locations, loc)
+	}
+	return c, locs.Err()
 }
 
 // WaitingOnYou lists Contacts whose latest message came from the owner, oldest first.
 func (t *Tracker) WaitingOnYou(ctx context.Context) ([]Waiting, error) {
-	return nil, errors.New("not implemented")
+	rows, err := t.db.QueryContext(ctx, `
+		SELECT c.phone, c.name, MIN(m.at)
+		FROM contact c
+		JOIN message m ON m.phone = c.phone AND m.direction = 'in'
+		WHERE m.at > COALESCE((SELECT MAX(o.at) FROM message o WHERE o.phone = c.phone AND o.direction = 'out'), 0)
+		GROUP BY c.phone
+		ORDER BY MIN(m.at), c.phone`)
+	if err != nil {
+		return nil, fmt.Errorf("read contacts waiting on you: %w", err)
+	}
+	defer rows.Close()
+	var waiting []Waiting
+	for rows.Next() {
+		var (
+			w       Waiting
+			sinceMs int64
+		)
+		if err := rows.Scan(&w.Phone.e164, &w.Name, &sinceMs); err != nil {
+			return nil, err
+		}
+		w.Since = time.UnixMilli(sinceMs)
+		waiting = append(waiting, w)
+	}
+	return waiting, rows.Err()
 }
 
 func (t *Tracker) setStatus(ctx context.Context, phone Phone, from, to string) error {
@@ -184,4 +258,67 @@ func (t *Tracker) openersSince(ctx context.Context, since time.Time) (int, time.
 		return count, time.Time{}, nil
 	}
 	return count, time.UnixMilli(lastMs.Int64), nil
+}
+
+func (d Direction) column() string {
+	if d == Outgoing {
+		return "out"
+	}
+	return "in"
+}
+
+// recordMessage stores a Contact's message once and reports whether it was new; a non-Contact's message only marks a known chat.
+func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, isNew bool, err error) {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `SELECT name FROM contact WHERE phone = ?`, m.Phone.e164).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO known_chat (phone) VALUES (?) ON CONFLICT DO NOTHING`, m.Phone.e164); err != nil {
+			return "", false, fmt.Errorf("record known chat %s: %w", m.Phone, err)
+		}
+		return "", false, tx.Commit()
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("look up contact %s: %w", m.Phone, err)
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO message (id, phone, direction, body, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+		m.ID, m.Phone.e164, m.Direction.column(), m.Text, m.At.UnixMilli())
+	if err != nil {
+		return "", false, fmt.Errorf("record message %s: %w", m.ID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return name, false, err
+	}
+	for _, loc := range locationsIn(m) {
+		var lat, lng sql.NullFloat64
+		if loc.Coordinates != nil {
+			lat = sql.NullFloat64{Float64: loc.Coordinates.Lat, Valid: true}
+			lng = sql.NullFloat64{Float64: loc.Coordinates.Lng, Valid: true}
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO location (phone, message_id, lat, lng, maps_url) VALUES (?, ?, ?, ?, ?)`,
+			m.Phone.e164, m.ID, lat, lng, loc.MapsURL); err != nil {
+			return "", false, fmt.Errorf("record location of %s: %w", m.ID, err)
+		}
+	}
+	if name == "" && m.Direction == Incoming && m.PushName != "" {
+		name = m.PushName
+		if _, err := tx.ExecContext(ctx, `UPDATE contact SET name = ? WHERE phone = ?`, name, m.Phone.e164); err != nil {
+			return "", false, fmt.Errorf("name contact %s: %w", m.Phone, err)
+		}
+	}
+	return name, true, tx.Commit()
+}
+
+func (t *Tracker) markAlerted(ctx context.Context, phones []Phone, at time.Time) error {
+	for _, p := range phones {
+		if _, err := t.db.ExecContext(ctx, `UPDATE contact SET last_alerted_at = ? WHERE phone = ?`, at.UnixMilli(), p.e164); err != nil {
+			return fmt.Errorf("mark %s alerted: %w", p, err)
+		}
+	}
+	return nil
 }
