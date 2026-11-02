@@ -12,6 +12,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -39,8 +40,9 @@ func Open(ctx context.Context, db *sql.DB) (*Client, error) {
 	return &Client{cli: whatsmeow.NewClient(device, waLog.Stdout("whatsapp", "WARN", true))}, nil
 }
 
-// Pair links this device to the account of phone with a pairing code that show displays.
-func (c *Client) Pair(ctx context.Context, phone tracker.Phone, show func(code string)) error {
+// Pair links this device to the account of phone with a pairing code that show displays,
+// and returns once the account's existing chats are recorded in tr.
+func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Tracker, show func(code string)) error {
 	if c.cli.Store.ID != nil {
 		return errors.New("already linked; unlink this device in WhatsApp > Linked devices and delete the database to pair again")
 	}
@@ -49,10 +51,18 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, show func(code s
 		return err
 	}
 	loggedIn := make(chan struct{}, 1)
+	chunks := make(chan waHistorySync.HistorySync_HistorySyncType, 64)
 	c.cli.AddEventHandler(func(evt any) {
-		if _, ok := evt.(*events.Connected); ok {
+		switch e := evt.(type) {
+		case *events.Connected:
 			select {
 			case loggedIn <- struct{}{}:
+			default:
+			}
+		case *events.HistorySync:
+			c.recordHistory(ctx, tr, e)
+			select {
+			case chunks <- e.Data.GetSyncType():
 			default:
 			}
 		}
@@ -76,12 +86,16 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, show func(code s
 			// WhatsApp keeps the new device only after its first login, which follows a reconnect after pairing.
 			select {
 			case <-loggedIn:
-				return nil
 			case <-time.After(time.Minute):
 				return errors.New("paired, but the first login did not finish within a minute; remove the device in WhatsApp > Linked devices and pair again")
 			case <-ctx.Done():
 				return ctx.Err()
 			}
+			// Sending waits on this: an Opener must never reach a number whose chat history has not landed yet.
+			if err := awaitHistory(ctx, chunks, 10*time.Second, 3*time.Minute); err != nil {
+				return fmt.Errorf("linked, but %w; remove the device in WhatsApp > Linked devices and pair again", err)
+			}
+			return nil
 		case whatsmeow.QRChannelEventCode:
 		default:
 			return fmt.Errorf("pairing failed: %s", item.Event)
@@ -120,9 +134,7 @@ func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner
 				}
 			}
 		case *events.HistorySync:
-			if err := tr.RecordKnownChats(ctx, knownChats(e.Data)); err != nil {
-				log.Printf("record chat history: %v", err)
-			}
+			c.recordHistory(ctx, tr, e)
 		case *events.OfflineSyncCompleted:
 			if err := r.CatchUpDone(ctx); err != nil {
 				log.Printf("summarize missed replies: %v", err)
@@ -146,6 +158,21 @@ func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner
 		return nil
 	case err := <-fatal:
 		return err
+	}
+}
+
+func (c *Client) recordHistory(ctx context.Context, tr *tracker.Tracker, e *events.HistorySync) {
+	chats := knownChats(e.Data)
+	lidOnly := 0
+	for _, conv := range e.Data.GetConversations() {
+		if jid, err := types.ParseJID(conv.GetID()); err == nil && jid.Server == types.HiddenUserServer && conv.GetPnJID() == "" {
+			lidOnly++
+		}
+	}
+	log.Printf("history %s chunk %d: %d chats, %d recorded as existing, %d by lid without a phone number",
+		e.Data.GetSyncType(), e.Data.GetChunkOrder(), len(e.Data.GetConversations()), len(chats), lidOnly)
+	if err := tr.RecordKnownChats(ctx, chats); err != nil {
+		log.Printf("record chat history: %v", err)
 	}
 }
 

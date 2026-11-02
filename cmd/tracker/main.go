@@ -59,7 +59,7 @@ func dispatch(ctx context.Context, configPath string, args []string) error {
 	}
 	switch {
 	case args[0] == "pair" && len(args) == 2:
-		return pair(ctx, db, args[1])
+		return pair(ctx, db, tr, args[1])
 	case args[0] == "send" && len(args) == 3:
 		return send(ctx, tr, args[1], args[2])
 	case args[0] == "run" && len(args) == 1:
@@ -69,7 +69,7 @@ func dispatch(ctx context.Context, configPath string, args []string) error {
 	return fmt.Errorf("unknown command %q", args)
 }
 
-func pair(ctx context.Context, db *sql.DB, number string) error {
+func pair(ctx context.Context, db *sql.DB, tr *tracker.Tracker, number string) error {
 	phone, err := tracker.ParsePhone(number)
 	if err != nil {
 		return err
@@ -78,8 +78,9 @@ func pair(ctx context.Context, db *sql.DB, number string) error {
 	if err != nil {
 		return err
 	}
-	err = wa.Pair(ctx, phone, func(code string) {
+	err = wa.Pair(ctx, phone, tr, func(code string) {
 		fmt.Printf("On your phone: WhatsApp > Linked devices > Link a device > Link with phone number instead, then enter %s\n", code)
+		fmt.Println("After the code is accepted, pairing waits for your chat history; this takes up to a few minutes.")
 	})
 	if err != nil {
 		return err
