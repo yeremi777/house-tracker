@@ -27,6 +27,10 @@ type config struct {
 		FromHour  int      `json:"from_hour"`
 		UntilHour int      `json:"until_hour"`
 	} `json:"remind"`
+	Dashboard struct {
+		Address string `json:"address"`
+		Budget  int64  `json:"budget"`
+	} `json:"dashboard"`
 }
 
 type duration time.Duration

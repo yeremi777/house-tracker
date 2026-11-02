@@ -1,18 +1,301 @@
 package dashboard
 
 import (
+	"embed"
 	"errors"
+	"fmt"
+	"html/template"
+	"log"
+	"math"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"house-tracker/internal/tracker"
 )
 
-// New serves the Inbox, the manual Source, and live conversations, with the Inbox filtered by budget unless the page asks for another.
-func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
-	return nil, errors.New("not implemented")
+//go:embed templates.html
+var templateFS embed.FS
+
+var wib = time.FixedZone("WIB", 7*60*60)
+
+type dashboard struct {
+	tracker *tracker.Tracker
+	budget  int64
+	pages   *template.Template
 }
 
-// Listen checks that addr is a loopback address before the dashboard binds it.
-func Listen(addr string) (string, error) {
-	return "", errors.New("not implemented")
+// New serves the Inbox, the manual Source, and live conversations, with the Inbox filtered by budget unless the page asks for another.
+func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
+	if budget <= 0 {
+		return nil, errors.New("dashboard budget must be positive")
+	}
+	pages, err := template.New("").Funcs(template.FuncMap{
+		"rupiah":   rupiah,
+		"price":    priceText,
+		"when":     func(t time.Time) string { return t.In(wib).Format("2 Jan 15:04") },
+		"waLink":   func(p tracker.Phone) string { return "https://wa.me/" + strings.TrimPrefix(p.String(), "+") },
+		"mapsLink": mapsLink,
+		"incoming": func(d tracker.Direction) bool { return d == tracker.Incoming },
+	}).ParseFS(templateFS, "templates.html")
+	if err != nil {
+		return nil, err
+	}
+	d := &dashboard{tracker: tr, budget: budget, pages: pages}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", d.inbox)
+	mux.HandleFunc("POST /approve", d.approve)
+	mux.HandleFunc("GET /listings/new", d.newListing)
+	mux.HandleFunc("POST /listings", d.addListing)
+	mux.HandleFunc("GET /conversations", d.conversations)
+	mux.HandleFunc("GET /conversations/{phone}", d.conversation)
+	mux.HandleFunc("GET /events", d.events)
+	return mux, nil
+}
+
+// Listen binds addr after checking that it is a loopback address.
+func Listen(addr string) (net.Listener, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("dashboard address %q: %w", addr, err)
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("dashboard address %q must be a loopback IP such as 127.0.0.1", addr)
+	}
+	return net.Listen("tcp", addr)
+}
+
+func (d *dashboard) render(w http.ResponseWriter, status int, page string, data any) {
+	var b strings.Builder
+	if err := d.pages.ExecuteTemplate(&b, page, data); err != nil {
+		log.Printf("render %s: %v", page, err)
+		http.Error(w, "the page failed to render; see the tracker log", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	fmt.Fprint(w, b.String())
+}
+
+func (d *dashboard) fail(w http.ResponseWriter, err error) {
+	log.Printf("dashboard: %v", err)
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
+
+type inboxPage struct {
+	Budget int64
+	Inbox  tracker.Inbox
+	Errors []string
+}
+
+func (d *dashboard) inbox(w http.ResponseWriter, r *http.Request) {
+	budget := d.budget
+	if raw := r.URL.Query().Get("budget"); raw != "" {
+		p, err := parsePrice(raw)
+		if err != nil || p == nil {
+			http.Error(w, fmt.Sprintf("budget %q is not a rupiah amount", raw), http.StatusBadRequest)
+			return
+		}
+		budget = p.Min
+	}
+	d.showInbox(w, r, budget, nil)
+}
+
+func (d *dashboard) showInbox(w http.ResponseWriter, r *http.Request, budget int64, problems []string) {
+	in, err := d.tracker.Inbox(r.Context(), budget)
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	status := http.StatusOK
+	if len(problems) > 0 {
+		status = http.StatusBadRequest
+	}
+	d.render(w, status, "inbox", inboxPage{Budget: budget, Inbox: in, Errors: problems})
+}
+
+func (d *dashboard) approve(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	budget := d.budget
+	if b, err := strconv.ParseInt(r.PostForm.Get("budget"), 10, 64); err == nil && b > 0 {
+		budget = b
+	}
+	var problems []string
+	for _, raw := range r.PostForm["phone"] {
+		phone, err := tracker.ParsePhone(raw)
+		if err == nil {
+			err = d.tracker.Approve(r.Context(), phone)
+		}
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
+	if len(problems) > 0 {
+		d.showInbox(w, r, budget, problems)
+		return
+	}
+	http.Redirect(w, r, "/?budget="+strconv.FormatInt(budget, 10), http.StatusSeeOther)
+}
+
+type listingForm struct {
+	Phone, HouseType, Price, Note string
+	Error                         string
+}
+
+func (d *dashboard) newListing(w http.ResponseWriter, r *http.Request) {
+	d.render(w, http.StatusOK, "new-listing", listingForm{HouseType: "kost"})
+}
+
+func (d *dashboard) addListing(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	form := listingForm{
+		Phone:     r.PostForm.Get("phone"),
+		HouseType: r.PostForm.Get("house_type"),
+		Price:     r.PostForm.Get("price"),
+		Note:      strings.TrimSpace(r.PostForm.Get("note")),
+	}
+	listing, err := form.listing()
+	if err == nil {
+		err = d.tracker.AddListing(r.Context(), listing)
+	}
+	if err != nil {
+		form.Error = err.Error()
+		d.render(w, http.StatusBadRequest, "new-listing", form)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (f listingForm) listing() (tracker.Listing, error) {
+	phone, err := tracker.ParsePhone(f.Phone)
+	if err != nil {
+		return tracker.Listing{}, err
+	}
+	houseType, err := tracker.ParseHouseType(f.HouseType)
+	if err != nil {
+		return tracker.Listing{}, err
+	}
+	price, err := parsePrice(f.Price)
+	if err != nil {
+		return tracker.Listing{}, err
+	}
+	return tracker.Listing{Phone: phone, Source: "manual", HouseType: houseType, Price: price, Note: f.Note}, nil
+}
+
+func (d *dashboard) conversations(w http.ResponseWriter, r *http.Request) {
+	contacts, err := d.tracker.Contacts(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	d.render(w, http.StatusOK, "conversations", contacts)
+}
+
+func (d *dashboard) conversation(w http.ResponseWriter, r *http.Request) {
+	phone, err := tracker.ParsePhone(r.PathValue("phone"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	c, err := d.tracker.Conversation(r.Context(), phone)
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	d.render(w, http.StatusOK, "conversation", c)
+}
+
+func (d *dashboard) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	changes, stop := d.tracker.Changes()
+	defer stop()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+	heartbeat := time.NewTicker(25 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case phone := <-changes:
+			fmt.Fprintf(w, "event: change\ndata: %s\n\n", phone)
+		case <-heartbeat.C:
+			fmt.Fprint(w, ": heartbeat\n\n")
+		}
+		flusher.Flush()
+	}
+}
+
+// parsePrice reads a rupiah amount such as "1300000", "1.300.000", "Rp 1,3jt", or "1.3 juta"; empty means unknown.
+func parsePrice(raw string) (*tracker.Price, error) {
+	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), " ", ""))
+	if s == "" {
+		return nil, nil
+	}
+	s = strings.TrimPrefix(s, "rp")
+	var rupiah int64
+	if number, ok := strings.CutSuffix(s, "juta"); ok || strings.HasSuffix(s, "jt") {
+		if !ok {
+			number = strings.TrimSuffix(s, "jt")
+		}
+		millions, err := strconv.ParseFloat(strings.ReplaceAll(number, ",", "."), 64)
+		if err != nil {
+			return nil, fmt.Errorf("price %q is not a rupiah amount", raw)
+		}
+		rupiah = int64(math.Round(millions * 1_000_000))
+	} else {
+		n, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "").Replace(s), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("price %q is not a rupiah amount", raw)
+		}
+		rupiah = n
+	}
+	if rupiah <= 0 {
+		return nil, fmt.Errorf("price %q must be above zero", raw)
+	}
+	return &tracker.Price{Min: rupiah}, nil
+}
+
+func rupiah(n int64) string {
+	digits := strconv.FormatInt(n, 10)
+	var b strings.Builder
+	for i, c := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+func priceText(p *tracker.Price) string {
+	switch {
+	case p == nil:
+		return "price unknown"
+	case p.Max != 0 && p.Max != p.Min:
+		return "Rp " + rupiah(p.Min) + " – " + rupiah(p.Max)
+	}
+	return "Rp " + rupiah(p.Min)
+}
+
+func mapsLink(l tracker.Location) string {
+	if l.MapsURL != "" {
+		return l.MapsURL
+	}
+	return "https://maps.google.com/?q=" + url.QueryEscape(fmt.Sprintf("%f,%f", l.Coordinates.Lat, l.Coordinates.Lng))
 }

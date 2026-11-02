@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,6 +15,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"house-tracker/internal/dashboard"
 	"house-tracker/internal/telegram"
 	"house-tracker/internal/tracker"
 	"house-tracker/internal/whatsapp"
@@ -63,7 +65,7 @@ func dispatch(ctx context.Context, configPath string, args []string) error {
 	case args[0] == "send" && len(args) == 3:
 		return send(ctx, tr, args[1], args[2])
 	case args[0] == "run" && len(args) == 1:
-		return run(ctx, db, tr, cfg.policy())
+		return run(ctx, db, tr, cfg)
 	}
 	flag.Usage()
 	return fmt.Errorf("unknown command %q", args)
@@ -108,11 +110,28 @@ func send(ctx context.Context, tr *tracker.Tracker, number, houseType string) er
 	return nil
 }
 
-func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, policy tracker.Policy) error {
+func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config) error {
+	policy := cfg.policy()
 	bot, err := telegram.New("https://api.telegram.org", os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_CHAT_ID"))
 	if err != nil {
 		return err
 	}
+	pages, err := dashboard.New(tr, cfg.Dashboard.Budget)
+	if err != nil {
+		return err
+	}
+	listener, err := dashboard.Listen(cfg.Dashboard.Address)
+	if err != nil {
+		return err
+	}
+	site := &http.Server{Handler: pages, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := site.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("dashboard stopped: %v", err)
+		}
+	}()
+	defer site.Close()
+	log.Printf("dashboard at http://%s", listener.Addr())
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
 		return err

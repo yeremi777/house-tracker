@@ -1,0 +1,236 @@
+package dashboard_test
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"html"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"house-tracker/internal/dashboard"
+	"house-tracker/internal/tracker"
+)
+
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+func (c *clock) Sleep(ctx context.Context, d time.Duration) error {
+	c.now = c.now.Add(d)
+	return ctx.Err()
+}
+
+func setup(t *testing.T) (*tracker.Tracker, *httptest.Server) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "t.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	tr, err := tracker.Open(context.Background(), db, &clock{now: time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := dashboard.New(tr, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return tr, srv
+}
+
+var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func post(t *testing.T, srv *httptest.Server, path string, form url.Values) *http.Response {
+	t.Helper()
+	resp, err := noRedirect.PostForm(srv.URL+path, form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp
+}
+
+func get(t *testing.T, srv *httptest.Server, path string) string {
+	t.Helper()
+	return html.UnescapeString(getRaw(t, srv, path))
+}
+
+func getRaw(t *testing.T, srv *httptest.Server, path string) string {
+	t.Helper()
+	resp, err := http.Get(srv.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d: %s", path, resp.StatusCode, body)
+	}
+	return string(body)
+}
+
+// section returns the HTML of the element with the given id, up to its closing </section>.
+func section(page, id string) string {
+	start := strings.Index(page, `id="`+id+`"`)
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(page[start:], "</section>")
+	return page[start : start+end]
+}
+
+func addManual(t *testing.T, srv *httptest.Server, phone, houseType, price string) {
+	t.Helper()
+	resp := post(t, srv, "/listings", url.Values{"phone": {phone}, "house_type": {houseType}, "price": {price}, "note": {"spanduk di gang"}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /listings %s = %d, want 303", phone, resp.StatusCode)
+	}
+}
+
+func TestManualListingsLandInTheInboxByBudget(t *testing.T) {
+	_, srv := setup(t)
+	addManual(t, srv, "0811-1111-1111", "kost", "1.200.000")
+	addManual(t, srv, "082222222222", "kontrakan", "")
+	addManual(t, srv, "083333333333", "kost", "1,5jt")
+
+	page := get(t, srv, "/")
+	inBudget, unknown := section(page, "in-budget"), section(page, "unknown-price")
+	if !strings.Contains(inBudget, "+6281111111111") || !strings.Contains(inBudget, "Rp 1.200.000") || !strings.Contains(inBudget, "spanduk di gang") {
+		t.Errorf("in-budget section misses the 1.2jt listing:\n%s", inBudget)
+	}
+	if !strings.Contains(unknown, "+6282222222222") {
+		t.Errorf("unknown-price section misses the unpriced listing:\n%s", unknown)
+	}
+	if strings.Contains(page, "+6283333333333") {
+		t.Error("the 1.5jt listing shows under a 1.3jt budget")
+	}
+
+	if higher := section(get(t, srv, "/?budget=1600000"), "in-budget"); !strings.Contains(higher, "+6283333333333") || !strings.Contains(higher, "Rp 1.500.000") {
+		t.Errorf("with budget 1.6jt the 1.5jt listing is missing:\n%s", higher)
+	}
+}
+
+func TestManualListingRejectsBadInputWithAMessage(t *testing.T) {
+	_, srv := setup(t)
+	for name, form := range map[string]url.Values{
+		"bad phone": {"phone": {"021555"}, "house_type": {"kost"}},
+		"bad type":  {"phone": {"081234567890"}, "house_type": {"rumah"}},
+		"bad price": {"phone": {"081234567890"}, "house_type": {"kost"}, "price": {"murah"}},
+	} {
+		resp, err := http.PostForm(srv.URL+"/listings", form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `class="error"`) {
+			t.Errorf("%s: status %d, want 400 with an error message", name, resp.StatusCode)
+		}
+	}
+}
+
+func TestApprovingMovesNumbersToTheConversations(t *testing.T) {
+	_, srv := setup(t)
+	addManual(t, srv, "081111111111", "kost", "1200000")
+	addManual(t, srv, "082222222222", "kost", "")
+
+	resp := post(t, srv, "/approve", url.Values{"phone": {"+6281111111111", "+6282222222222"}, "budget": {"1300000"}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /approve = %d, want 303", resp.StatusCode)
+	}
+
+	if inbox := get(t, srv, "/"); strings.Contains(inbox, "+6281111111111") || strings.Contains(inbox, "+6282222222222") {
+		t.Error("approved numbers still show in the inbox")
+	}
+	conversations := get(t, srv, "/conversations")
+	if !strings.Contains(conversations, "+6281111111111") || !strings.Contains(conversations, "queued") {
+		t.Errorf("conversations page misses the queued contact:\n%s", conversations)
+	}
+}
+
+func TestConversationPageShowsMessagesAndLocations(t *testing.T) {
+	tr, srv := setup(t)
+	addManual(t, srv, "081234567890", "kost", "")
+	post(t, srv, "/approve", url.Values{"phone": {"+6281234567890"}})
+	rn, err := tracker.NewRunner(tr, nil, notifier{}, policy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := tracker.ParsePhone("081234567890")
+	m := tracker.Message{ID: "in-1", Phone: p, Direction: tracker.Incoming, Text: "lokasi https://maps.app.goo.gl/AbC <b>", At: time.Date(2026, 11, 3, 9, 30, 0, 0, time.UTC)}
+	if err := rn.Receive(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := getRaw(t, srv, "/conversations/+6281234567890")
+	if !strings.Contains(raw, "lokasi https://maps.app.goo.gl/AbC &lt;b&gt;") {
+		t.Errorf("page misses the escaped reply:\n%s", raw)
+	}
+	page := html.UnescapeString(raw)
+	if !strings.Contains(page, `href="https://maps.app.goo.gl/AbC"`) {
+		t.Errorf("page misses the maps link:\n%s", page)
+	}
+}
+
+func TestEventsStreamAChangeWhenAListingArrives(t *testing.T) {
+	_, srv := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type = %q, want text/event-stream", ct)
+	}
+
+	addManual(t, srv, "081234567890", "kost", "")
+
+	lines := bufio.NewScanner(resp.Body)
+	var got []string
+	for lines.Scan() {
+		got = append(got, lines.Text())
+		if lines.Text() == "data: +6281234567890" {
+			return
+		}
+	}
+	t.Fatalf("no change event for the listing; stream = %q, err = %v", got, lines.Err())
+}
+
+func TestListenBindsOnlyLoopbackAddresses(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:0", ":0", "192.168.1.5:8080", "localhost:0", "garbage"} {
+		if l, err := dashboard.Listen(addr); err == nil {
+			l.Close()
+			t.Errorf("Listen(%q) succeeded, want refusal", addr)
+		}
+	}
+	l, err := dashboard.Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if !strings.HasPrefix(l.Addr().String(), "127.0.0.1:") {
+		t.Errorf("bound %s, want 127.0.0.1", l.Addr())
+	}
+}
+
+type notifier struct{}
+
+func (notifier) Notify(context.Context, string) error { return nil }
+
+func policy() tracker.Policy {
+	return tracker.Policy{DailyCap: 20, GapMin: time.Minute, GapMax: 3 * time.Minute, SendFrom: 8, SendUntil: 20,
+		RemindEvery: 30 * time.Minute, RemindFrom: 8, RemindUntil: 21, PollInterval: 30 * time.Second}
+}

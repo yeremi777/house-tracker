@@ -14,5 +14,9 @@
     "every": "30m",
     "from_hour": 8,
     "until_hour": 21
+  },
+  "dashboard": {
+    "address": "127.0.0.1:8080",
+    "budget": 1300000
   }
 }

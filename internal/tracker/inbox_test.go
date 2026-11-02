@@ -118,3 +118,32 @@ func TestAddListingRefusesIncompleteListings(t *testing.T) {
 		t.Error("Inbox with a zero budget succeeded, want error")
 	}
 }
+
+func TestApprovedNumbersAreSentAfterARestart(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	clock := &fakeClock{now: at(3, 21, 0)}
+	tr := openTracker(t, db, clock)
+	p := phone(t, "081234567890")
+	if err := tr.AddListing(ctx, tracker.Listing{Phone: p, Source: "manual", HouseType: tracker.Kost}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Approve(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.now = at(4, 8, 0)
+	restarted := openTracker(t, db, clock)
+	wa := newFakeWhatsApp(clock)
+	r, err := tracker.NewRunner(restarted, wa, &fakeNotifier{}, testPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.SendNext(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{p.String() + ": halo selamat pagi, saya mau bertanya soal kost?"}; !slices.Equal(wa.sent, want) {
+		t.Errorf("after restart sent %q, want %q", wa.sent, want)
+	}
+}

@@ -35,6 +35,9 @@ func TestShippedConfigHoldsTheSpecDefaults(t *testing.T) {
 	if cfg.Database != "tracker.db" {
 		t.Errorf("database = %q, want tracker.db", cfg.Database)
 	}
+	if cfg.Dashboard.Address != "127.0.0.1:8080" || cfg.Dashboard.Budget != 1_300_000 {
+		t.Errorf("dashboard = %+v, want 127.0.0.1:8080 with a 1.3jt budget", cfg.Dashboard)
+	}
 }
 
 func TestLoadConfigRefusesBadInput(t *testing.T) {
