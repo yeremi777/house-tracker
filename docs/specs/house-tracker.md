@@ -1,0 +1,68 @@
+# house-tracker
+
+## Goal
+A Go service, started by hand on the operator's laptop, that curates kost and kontrakan Listings in Jakarta from Google Maps, public Facebook groups, and Threads, sends one approved Opener per Contact from the operator's own WhatsApp number, and alerts the operator on Telegram whenever a Contact is Waiting on you.
+
+## Non-goals
+- No WhatsApp Business Cloud API (see `docs/adr/0001-personal-number-linked-device.md`).
+- No Mamikos Source.
+- No message from the service other than the Opener: no follow-ups, no auto-replies, no read receipts.
+- No Opener without the operator's approval in the Inbox.
+- No scheduler or background daemon: nothing runs while the operator has not started the service.
+- No dashboard reachable from outside the laptop, and no dashboard login.
+- No second language in the codebase; Go only.
+- No paid LLM required; the default configuration runs on a free tier.
+
+## Phases
+1. **WhatsApp core**: `tracker pair`, `tracker send <phone> <kost|kontrakan>`, and `tracker run` link the account, send a rate-limited Opener, record every message in SQLite, and alert on Telegram; ends when AC-1 to AC-12 pass and the demo works against a second phone.
+2. **Inbox and dashboard**: a manual Source, the Inbox with Budget filter, the persistent Queue, and live conversation views; ends when AC-13 to AC-18 pass.
+3. **Curation and Google Maps**: Source items, skip-seen, per-Source limits with the depth ceiling, and the Places Source; ends when AC-19 to AC-23 pass.
+4. **Extraction and social Sources**: regex phones, batched LLM classification, the Apify Facebook and Threads Sources; ends when AC-24 to AC-31 pass.
+
+## Acceptance criteria
+
+### WhatsApp core
+- AC-1: The Opener text is exactly `halo selamat <pagi|siang|sore|malam>, saya mau bertanya soal <kost|kontrakan>?`, with `pagi` before 11:00, `siang` from 11:00, `sore` from 15:00, and `malam` from 18:00 Asia/Jakarta, chosen at send time.
+- AC-2: Indonesian numbers written as `08…`, `628…`, `+62 8…`, or with spaces, dots, or dashes normalize to one E.164 form (`+628…`); anything else is rejected with an error.
+- AC-3: A Contact that already received an Opener, or already has chat history with the account, never receives another one; the attempt is reported, not silent.
+- AC-4: A number that is not on WhatsApp is marked `not_on_wa` and receives nothing.
+- AC-5: Openers go out only between 08:00 and 20:00 Asia/Jakarta, at most the configured daily cap (default 20), with a random gap inside the configured range (default 60–180 s), each preceded by a typing indicator.
+- AC-6: Every incoming and outgoing message of a Contact, including those the operator sends from the phone, is stored with its WhatsApp message id; a repeated delivery of the same id stores nothing new.
+- AC-7: A Contact is Waiting on you exactly when its latest stored message is incoming.
+- AC-8: A WhatsApp location message, or a reply containing a `maps.app.goo.gl`, `goo.gl/maps`, or `google.com/maps` link, stores a location for that Contact.
+- AC-9: The service never marks a message as read.
+- AC-10: An incoming message from a Contact sends one Telegram message with the Contact's name, the reply text, and a `wa.me` link; replies delivered while the service was off send one summary message on start instead.
+- AC-11: While a Contact stays Waiting on you, a Telegram reminder repeats every configured interval (default 30 min), only between 08:00 and 21:00 Asia/Jakarta.
+- AC-12: A logout or lost WhatsApp session sends a Telegram alert and exits with a non-zero status.
+
+### Inbox and dashboard
+- AC-13: The dashboard listens on `127.0.0.1` only.
+- AC-14: The manual Source creates a Contact and Listing from a phone number, house type, optional price, and note.
+- AC-15: The Inbox lists Contacts not yet queued, with Listings at or under the Budget first, unknown-price Listings in their own section, and over-Budget Listings hidden; a price range is compared by its lower bound.
+- AC-16: Changing the Budget changes which Contacts the Inbox shows without a new Curation.
+- AC-17: Approved Contacts stay in the Queue across a restart and are sent under AC-5 after it.
+- AC-18: The conversation view updates over Server-Sent Events when a message arrives, without a page reload.
+
+### Curation and Google Maps
+- AC-19: `tracker run` starts a Curation over every enabled Source before connecting the Queue, taking up to the per-Source limit given by `--limit` (for example `fb=30,threads=30,maps=20`).
+- AC-20: Every fetched Source item is stored once by `(source, external_id)` with its outcome (`listing`, `seeker`, `other`, `no_phone`, `unclassified`); a seen Source item is skipped on every later Curation.
+- AC-21: A Curation takes unseen Source items newest first and keeps fetching older ones until it reaches the per-Source limit of unseen items or the depth ceiling (default 5 × limit fetched), whichever comes first.
+- AC-22: The Places Source turns a Text Search for each configured area and house type into Listings with the place's phone number and Maps link, keyed by `place_id`.
+- AC-23: One phone number found on several Sources is one Contact with several Listings.
+
+### Extraction and social Sources
+- AC-24: A post with no phone number is stored as `no_phone` and never sent to the LLM.
+- AC-25: Posts with phone numbers go to the LLM in batches of at most 10, through an OpenAI-compatible `/chat/completions` endpoint whose base URL, key, and model are configuration.
+- AC-26: The LLM result labels each post `offer`, `seeker`, or `other`, and gives house type, monthly price in rupiah (`1.3jt` → `1300000`), area, and, when a post has several numbers, which one is the owner's.
+- AC-27: A Seeker post or `other` post never reaches the Inbox.
+- AC-28: An LLM response that is not valid JSON for the schema, or an HTTP 429 or other error, marks the affected posts `unclassified` and shows them in the Inbox with their raw text.
+- AC-29: A daily or weekly price is stored as unknown price.
+- AC-30: The Apify Facebook Source reads posts from the configured public group URLs, keyed by Facebook post id.
+- AC-31: The Apify Threads Source reads posts for the configured keywords, keyed by Threads post id.
+
+## Verification
+go build ./...
+go vet ./...
+go test ./...
+! grep -rn "MarkRead" --include=*.go .
+Demo: `tracker pair`, then `tracker send <second-phone> kost`, reply from the second phone with text and a shared location, and watch the Telegram alert, the stored messages, and the stored location; stop the service, reply again, start it, and watch the single summary alert.
