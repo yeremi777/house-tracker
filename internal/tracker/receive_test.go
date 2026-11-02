@@ -90,8 +90,8 @@ func TestReceiveFromANonContactOnlyRemembersTheChat(t *testing.T) {
 	if got := h.conversation(t, friend).Messages; len(got) != 0 {
 		t.Errorf("stored %d messages of a non-contact, want 0", len(got))
 	}
-	if err := h.tracker.Enqueue(context.Background(), friend, tracker.Kost); !errors.Is(err, tracker.ErrExistingChat) {
-		t.Errorf("Enqueue after their message: error = %v, want ErrExistingChat", err)
+	if err := h.tracker.Approve(context.Background(), friend); !errors.Is(err, tracker.ErrExistingChat) {
+		t.Errorf("Approve after their message: error = %v, want ErrExistingChat", err)
 	}
 }
 

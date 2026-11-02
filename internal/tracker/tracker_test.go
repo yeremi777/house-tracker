@@ -20,42 +20,27 @@ func TestParseHouseType(t *testing.T) {
 	}
 }
 
-func TestEnqueueAcceptsANumberOnlyOnce(t *testing.T) {
+func TestApproveAcceptsANumberOnlyOnceAcrossRestarts(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t)
 	tr := openTracker(t, db, &fakeClock{now: at(3, 9, 0)})
 	p := phone(t, "081234567890")
-
-	if err := tr.Enqueue(ctx, p, tracker.Kost); err != nil {
-		t.Fatalf("first Enqueue: %v", err)
-	}
-	reopened := openTracker(t, db, &fakeClock{now: at(4, 9, 0)})
-	if err := reopened.Enqueue(ctx, p, tracker.Kontrakan); !errors.Is(err, tracker.ErrAlreadyContacted) {
-		t.Fatalf("second Enqueue error = %v, want ErrAlreadyContacted", err)
-	}
-}
-
-func TestEnqueueRefusesANumberWithAnExistingChat(t *testing.T) {
-	ctx := context.Background()
-	tr := openTracker(t, openDB(t), &fakeClock{now: at(3, 9, 0)})
-	p := phone(t, "081234567890")
-
-	if err := tr.RecordKnownChats(ctx, []tracker.Phone{p}); err != nil {
+	if err := tr.AddListing(ctx, tracker.Listing{Phone: p, Source: "manual", HouseType: tracker.Kost}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Enqueue(ctx, p, tracker.Kost); !errors.Is(err, tracker.ErrExistingChat) {
-		t.Fatalf("Enqueue error = %v, want ErrExistingChat", err)
+
+	if err := tr.Approve(ctx, p); err != nil {
+		t.Fatalf("first Approve: %v", err)
+	}
+	reopened := openTracker(t, db, &fakeClock{now: at(4, 9, 0)})
+	if err := reopened.Approve(ctx, p); !errors.Is(err, tracker.ErrAlreadyContacted) {
+		t.Fatalf("Approve after reopening: error = %v, want ErrAlreadyContacted", err)
 	}
 }
 
-func TestEnqueueRefusesValuesNotFromTheirParsers(t *testing.T) {
-	ctx := context.Background()
+func TestApproveRefusesAZeroPhone(t *testing.T) {
 	tr := openTracker(t, openDB(t), &fakeClock{now: at(3, 9, 0)})
-
-	if err := tr.Enqueue(ctx, tracker.Phone{}, tracker.Kost); !errors.Is(err, tracker.ErrInvalidPhone) {
-		t.Errorf("Enqueue(zero phone) error = %v, want ErrInvalidPhone", err)
-	}
-	if err := tr.Enqueue(ctx, phone(t, "081234567890"), tracker.HouseType{}); err == nil {
-		t.Error("Enqueue(zero house type) succeeded, want error")
+	if err := tr.Approve(context.Background(), tracker.Phone{}); !errors.Is(err, tracker.ErrInvalidPhone) {
+		t.Errorf("Approve(zero phone) error = %v, want ErrInvalidPhone", err)
 	}
 }

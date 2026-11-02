@@ -139,7 +139,11 @@ func newHarness(t *testing.T, now time.Time, policy tracker.Policy) *harness {
 func (h *harness) enqueue(t *testing.T, raw string, ht tracker.HouseType) tracker.Phone {
 	t.Helper()
 	p := phone(t, raw)
-	if err := h.tracker.Enqueue(context.Background(), p, ht); err != nil {
+	ctx := context.Background()
+	if err := h.tracker.AddListing(ctx, tracker.Listing{Phone: p, Source: "manual", HouseType: ht}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tracker.Approve(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	return p

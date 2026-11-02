@@ -77,35 +77,6 @@ func Open(ctx context.Context, db *sql.DB, clock Clock) (*Tracker, error) {
 	return &Tracker{db: db, clock: clock}, nil
 }
 
-// Enqueue puts an approved Contact in the Queue for its Opener.
-func (t *Tracker) Enqueue(ctx context.Context, phone Phone, houseType HouseType) error {
-	if phone == (Phone{}) {
-		return ErrInvalidPhone
-	}
-	if houseType == (HouseType{}) {
-		return errors.New("house type is required")
-	}
-	chatted, err := t.hasChat(ctx, phone)
-	if err != nil {
-		return err
-	}
-	if chatted {
-		return fmt.Errorf("%w: %s", ErrExistingChat, phone)
-	}
-	res, err := t.db.ExecContext(ctx,
-		`INSERT INTO contact (phone, house_type, status, queued_at) VALUES (?, ?, 'queued', ?) ON CONFLICT (phone) DO NOTHING`,
-		phone.e164, houseType.name, t.clock.Now().UnixMilli())
-	if err != nil {
-		return fmt.Errorf("enqueue %s: %w", phone, err)
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return fmt.Errorf("%w: %s", ErrAlreadyContacted, phone)
-	}
-	return nil
-}
-
 // RecordKnownChats remembers numbers that already chat with the account.
 func (t *Tracker) RecordKnownChats(ctx context.Context, phones []Phone) error {
 	for _, p := range phones {
@@ -324,3 +295,5 @@ func (t *Tracker) markAlerted(ctx context.Context, phones []Phone, at time.Time)
 	}
 	return nil
 }
+
+func (t *Tracker) publish(phone Phone) {}

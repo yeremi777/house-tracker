@@ -98,7 +98,10 @@ func send(ctx context.Context, tr *tracker.Tracker, number, houseType string) er
 	if err != nil {
 		return err
 	}
-	if err := tr.Enqueue(ctx, phone, ht); err != nil {
+	if err := tr.AddListing(ctx, tracker.Listing{Phone: phone, Source: "manual", HouseType: ht}); err != nil {
+		return err
+	}
+	if err := tr.Approve(ctx, phone); err != nil {
 		return err
 	}
 	fmt.Printf("Queued %s. `tracker run` sends the Opener inside the send window.\n", phone)

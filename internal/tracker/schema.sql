@@ -32,3 +32,18 @@ CREATE TABLE IF NOT EXISTS location (
     lng        REAL,
     maps_url   TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS listing (
+    id            INTEGER PRIMARY KEY,
+    phone         TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    house_type    TEXT NOT NULL CHECK (house_type IN ('kost', 'kontrakan')),
+    price_min     INTEGER CHECK (price_min > 0),
+    price_max     INTEGER CHECK (price_max >= price_min),
+    area          TEXT NOT NULL DEFAULT '',
+    note          TEXT NOT NULL DEFAULT '',
+    url           TEXT NOT NULL DEFAULT '',
+    discovered_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS listing_by_phone ON listing (phone, discovered_at);
