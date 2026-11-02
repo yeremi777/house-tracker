@@ -48,6 +48,15 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, show func(code s
 	if err != nil {
 		return err
 	}
+	loggedIn := make(chan struct{}, 1)
+	c.cli.AddEventHandler(func(evt any) {
+		if _, ok := evt.(*events.Connected); ok {
+			select {
+			case loggedIn <- struct{}{}:
+			default:
+			}
+		}
+	})
 	if err := c.cli.Connect(); err != nil {
 		return fmt.Errorf("connect to whatsapp: %w", err)
 	}
@@ -64,7 +73,15 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, show func(code s
 	for item := range qr {
 		switch item.Event {
 		case whatsmeow.QRChannelSuccess.Event:
-			return nil
+			// WhatsApp keeps the new device only after its first login, which follows a reconnect after pairing.
+			select {
+			case <-loggedIn:
+				return nil
+			case <-time.After(time.Minute):
+				return errors.New("paired, but the first login did not finish within a minute; remove the device in WhatsApp > Linked devices and pair again")
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		case whatsmeow.QRChannelEventCode:
 		default:
 			return fmt.Errorf("pairing failed: %s", item.Event)
