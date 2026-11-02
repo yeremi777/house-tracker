@@ -1,6 +1,9 @@
 package tracker
 
-import "errors"
+import (
+	"fmt"
+	"strings"
+)
 
 // HouseType is the kind of rental an Opener asks about.
 type HouseType struct {
@@ -13,7 +16,13 @@ var (
 )
 
 func ParseHouseType(raw string) (HouseType, error) {
-	return HouseType{}, errors.New("not implemented")
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case Kost.name:
+		return Kost, nil
+	case Kontrakan.name:
+		return Kontrakan, nil
+	}
+	return HouseType{}, fmt.Errorf("house type %q is neither kost nor kontrakan", raw)
 }
 
 func (h HouseType) String() string {
