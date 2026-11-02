@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,13 +70,17 @@ type Runner struct {
 	notifier Notifier
 	policy   Policy
 	gap      time.Duration
+	started  time.Time
+
+	mu     sync.Mutex
+	missed []Waiting
 }
 
 func NewRunner(t *Tracker, wa WhatsApp, n Notifier, p Policy) (*Runner, error) {
 	if err := p.validate(); err != nil {
 		return nil, fmt.Errorf("invalid policy: %w", err)
 	}
-	return &Runner{tracker: t, whatsapp: wa, notifier: n, policy: p, gap: between(p.GapMin, p.GapMax)}, nil
+	return &Runner{tracker: t, whatsapp: wa, notifier: n, policy: p, gap: between(p.GapMin, p.GapMax), started: t.clock.Now()}, nil
 }
 
 // SendNext sends the next queued Opener when the Policy allows it, and returns when to call it again.
@@ -209,6 +215,14 @@ func (r *Runner) Receive(ctx context.Context, m Message) error {
 	if err != nil || !isNew || m.Direction != Incoming {
 		return err
 	}
+	if m.At.Before(r.started) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if !slices.ContainsFunc(r.missed, func(w Waiting) bool { return w.Phone == m.Phone }) {
+			r.missed = append(r.missed, Waiting{Phone: m.Phone, Name: name, Since: m.At})
+		}
+		return nil
+	}
 	if err := r.notifier.Notify(ctx, replyAlert(name, m)); err != nil {
 		return fmt.Errorf("alert reply from %s: %w", m.Phone, err)
 	}
@@ -236,15 +250,83 @@ func replyAlert(name string, m Message) string {
 
 // CatchUpDone sends one summary of the replies that arrived while the service was off.
 func (r *Runner) CatchUpDone(ctx context.Context) error {
-	return errors.New("not implemented")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.missed) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s replied while you were away:", contacts(len(r.missed)))
+	for _, w := range r.missed {
+		fmt.Fprintf(&b, "\n- %s %s", displayName(w.Name, w.Phone), waLink(w.Phone))
+	}
+	if err := r.notifier.Notify(ctx, b.String()); err != nil {
+		return fmt.Errorf("alert missed replies: %w", err)
+	}
+	if err := r.tracker.markAlerted(ctx, phonesOf(r.missed), r.tracker.clock.Now()); err != nil {
+		return err
+	}
+	r.missed = nil
+	return nil
 }
 
 // Remind repeats the alert for Contacts still Waiting on you.
 func (r *Runner) Remind(ctx context.Context) error {
-	return errors.New("not implemented")
+	now := r.tracker.clock.Now()
+	if hour := now.In(wib).Hour(); hour < r.policy.RemindFrom || hour >= r.policy.RemindUntil {
+		return nil
+	}
+	waiting, err := r.tracker.WaitingOnYou(ctx)
+	if err != nil {
+		return err
+	}
+	due := slices.DeleteFunc(waiting, func(w Waiting) bool {
+		lastNudge := w.Since
+		if w.lastAlerted.After(lastNudge) {
+			lastNudge = w.lastAlerted
+		}
+		return now.Sub(lastNudge) < r.policy.RemindEvery
+	})
+	if len(due) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "reminder: %s waiting on you", contacts(len(due)))
+	for _, w := range due {
+		fmt.Fprintf(&b, "\n- %s since %s %s", displayName(w.Name, w.Phone), clockTime(w.Since, now), waLink(w.Phone))
+	}
+	if err := r.notifier.Notify(ctx, b.String()); err != nil {
+		return fmt.Errorf("send reminder: %w", err)
+	}
+	return r.tracker.markAlerted(ctx, phonesOf(due), now)
 }
 
 // LoggedOut alerts the operator that the account unlinked this device.
 func (r *Runner) LoggedOut(ctx context.Context) error {
-	return errors.New("not implemented")
+	err := r.notifier.Notify(ctx, "WhatsApp logged this device out. Run `tracker pair` to link it again, then `tracker run`.")
+	return errors.Join(ErrLoggedOut, err)
+}
+
+func contacts(n int) string {
+	if n == 1 {
+		return "1 contact"
+	}
+	return fmt.Sprintf("%d contacts", n)
+}
+
+func phonesOf(ws []Waiting) []Phone {
+	phones := make([]Phone, len(ws))
+	for i, w := range ws {
+		phones[i] = w.Phone
+	}
+	return phones
+}
+
+// clockTime shows t as a WIB time of day, with the date when it is not on now's day.
+func clockTime(t, now time.Time) string {
+	t, now = t.In(wib), now.In(wib)
+	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
+		return t.Format("15:04")
+	}
+	return t.Format("2 Jan 15:04")
 }
