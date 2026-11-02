@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,9 @@ type Clock interface {
 type Tracker struct {
 	db    *sql.DB
 	clock Clock
+
+	mu          sync.Mutex
+	subscribers map[chan Phone]struct{}
 }
 
 type Direction int
@@ -74,7 +78,7 @@ func Open(ctx context.Context, db *sql.DB, clock Clock) (*Tracker, error) {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return nil, fmt.Errorf("apply tracker schema: %w", err)
 	}
-	return &Tracker{db: db, clock: clock}, nil
+	return &Tracker{db: db, clock: clock, subscribers: map[chan Phone]struct{}{}}, nil
 }
 
 // RecordKnownChats remembers numbers that already chat with the account.
@@ -181,6 +185,7 @@ func (t *Tracker) setStatus(ctx context.Context, phone Phone, from, to string) e
 	} else if n != 1 {
 		return fmt.Errorf("move %s from %s to %s: contact is no longer %s", phone, from, to, from)
 	}
+	t.publish(phone)
 	return nil
 }
 
@@ -212,7 +217,11 @@ func (t *Tracker) recordOpener(ctx context.Context, m Message) error {
 		m.At.UnixMilli(), m.Phone.e164); err != nil {
 		return fmt.Errorf("mark %s sent: %w", m.Phone, err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	t.publish(m.Phone)
+	return nil
 }
 
 // openersSince counts the Openers sent at or after since, and returns the time of the latest Opener ever sent.
@@ -284,7 +293,11 @@ func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, is
 			return "", false, fmt.Errorf("name contact %s: %w", m.Phone, err)
 		}
 	}
-	return name, true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", false, err
+	}
+	t.publish(m.Phone)
+	return name, true, nil
 }
 
 func (t *Tracker) markAlerted(ctx context.Context, phones []Phone, at time.Time) error {
@@ -296,4 +309,14 @@ func (t *Tracker) markAlerted(ctx context.Context, phones []Phone, at time.Time)
 	return nil
 }
 
-func (t *Tracker) publish(phone Phone) {}
+// publish tells each subscriber that phone changed, dropping the note for a subscriber that is not keeping up.
+func (t *Tracker) publish(phone Phone) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for ch := range t.subscribers {
+		select {
+		case ch <- phone:
+		default:
+		}
+	}
+}

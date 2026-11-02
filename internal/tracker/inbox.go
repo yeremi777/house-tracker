@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -52,12 +53,12 @@ const (
 
 // ContactSummary is one Contact as the conversation list shows it.
 type ContactSummary struct {
-	Phone         Phone
-	Name          string
-	HouseType     HouseType
-	Status        Status
-	LastMessageAt time.Time
-	WaitingOnYou  bool
+	Phone        Phone
+	Name         string
+	HouseType    HouseType
+	Status       Status
+	LastActivity time.Time
+	WaitingOnYou bool
 }
 
 // AddListing records a Listing; its number shows in the Inbox until approved.
@@ -206,10 +207,50 @@ func scanListing(rows *sql.Rows) (Listing, error) {
 
 // Contacts lists every Contact, the ones Waiting on you first, then the latest activity first.
 func (t *Tracker) Contacts(ctx context.Context) ([]ContactSummary, error) {
-	return nil, errors.New("not implemented")
+	rows, err := t.db.QueryContext(ctx, `
+		SELECT c.phone, c.name, c.house_type, c.status,
+			COALESCE((SELECT MAX(m.at) FROM message m WHERE m.phone = c.phone), c.queued_at) AS last_at,
+			COALESCE((SELECT m.direction FROM message m WHERE m.phone = c.phone ORDER BY m.at DESC, m.rowid DESC LIMIT 1), '') = 'in' AS waiting
+		FROM contact c
+		ORDER BY waiting DESC, last_at DESC, c.phone`)
+	if err != nil {
+		return nil, fmt.Errorf("read contacts: %w", err)
+	}
+	defer rows.Close()
+	var contacts []ContactSummary
+	for rows.Next() {
+		var (
+			c         ContactSummary
+			houseType string
+			status    string
+			lastMs    int64
+		)
+		if err := rows.Scan(&c.Phone.e164, &c.Name, &houseType, &status, &lastMs, &c.WaitingOnYou); err != nil {
+			return nil, err
+		}
+		if c.HouseType, err = ParseHouseType(houseType); err != nil {
+			return nil, err
+		}
+		c.Status = Status(status)
+		c.LastActivity = time.UnixMilli(lastMs)
+		contacts = append(contacts, c)
+	}
+	return contacts, rows.Err()
 }
 
 // Changes streams the number of each Contact or Listing that changes until stop is called.
 func (t *Tracker) Changes() (changes <-chan Phone, stop func()) {
-	return nil, func() {}
+	ch := make(chan Phone, 64)
+	t.mu.Lock()
+	t.subscribers[ch] = struct{}{}
+	t.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			t.mu.Lock()
+			delete(t.subscribers, ch)
+			t.mu.Unlock()
+			close(ch)
+		})
+	}
 }
