@@ -1,0 +1,18 @@
+{
+  "database": "tracker.db",
+  "send": {
+    "daily_cap": 20,
+    "gap_min": "60s",
+    "gap_max": "180s",
+    "typing_min": "3s",
+    "typing_max": "6s",
+    "from_hour": 8,
+    "until_hour": 20,
+    "poll_interval": "30s"
+  },
+  "remind": {
+    "every": "30m",
+    "from_hour": 8,
+    "until_hour": 21
+  }
+}

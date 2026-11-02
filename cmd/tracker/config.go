@@ -1,0 +1,80 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"house-tracker/internal/tracker"
+)
+
+type config struct {
+	Database string `json:"database"`
+	Send     struct {
+		DailyCap     int      `json:"daily_cap"`
+		GapMin       duration `json:"gap_min"`
+		GapMax       duration `json:"gap_max"`
+		TypingMin    duration `json:"typing_min"`
+		TypingMax    duration `json:"typing_max"`
+		FromHour     int      `json:"from_hour"`
+		UntilHour    int      `json:"until_hour"`
+		PollInterval duration `json:"poll_interval"`
+	} `json:"send"`
+	Remind struct {
+		Every     duration `json:"every"`
+		FromHour  int      `json:"from_hour"`
+		UntilHour int      `json:"until_hour"`
+	} `json:"remind"`
+}
+
+type duration time.Duration
+
+func (d *duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("duration must be a string like \"90s\": %w", err)
+	}
+	parsed, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = duration(parsed)
+	return nil
+}
+
+// loadConfig reads the non-secret settings; the tracker validates the policy values when it builds the Runner.
+func loadConfig(path string) (config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return config{}, err
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	var c config
+	if err := dec.Decode(&c); err != nil {
+		return config{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	if c.Database == "" {
+		return config{}, errors.New(path + ": database is required")
+	}
+	return c, nil
+}
+
+func (c config) policy() tracker.Policy {
+	return tracker.Policy{
+		DailyCap:     c.Send.DailyCap,
+		GapMin:       time.Duration(c.Send.GapMin),
+		GapMax:       time.Duration(c.Send.GapMax),
+		TypingMin:    time.Duration(c.Send.TypingMin),
+		TypingMax:    time.Duration(c.Send.TypingMax),
+		SendFrom:     c.Send.FromHour,
+		SendUntil:    c.Send.UntilHour,
+		RemindEvery:  time.Duration(c.Remind.Every),
+		RemindFrom:   c.Remind.FromHour,
+		RemindUntil:  c.Remind.UntilHour,
+		PollInterval: time.Duration(c.Send.PollInterval),
+	}
+}
