@@ -2,7 +2,6 @@ package tracker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 )
 
@@ -112,5 +111,37 @@ func (t *Tracker) listings(ctx context.Context, query string, args ...any) ([]Li
 
 // DeleteChecked removes done Link-only Listings and every Listing of Skipped numbers; skips and Source items stay.
 func (t *Tracker) DeleteChecked(ctx context.Context, phones []Phone, listingIDs []int64) error {
-	return errors.New("not implemented")
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, p := range phones {
+		var skipped bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM skipped_number WHERE phone = ?)`, p.e164).Scan(&skipped); err != nil {
+			return fmt.Errorf("look up the skip of %s: %w", p, err)
+		}
+		if !skipped {
+			return fmt.Errorf("%s is not a skipped number, so nothing was deleted", p)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM listing WHERE phone = ?`, p.e164); err != nil {
+			return fmt.Errorf("delete the listings of %s: %w", p, err)
+		}
+	}
+	for _, id := range listingIDs {
+		res, err := tx.ExecContext(ctx, `DELETE FROM listing WHERE id = ? AND phone IS NULL AND done_at IS NOT NULL`, id)
+		if err != nil {
+			return fmt.Errorf("delete link-only listing %d: %w", id, err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return fmt.Errorf("no done link-only listing %d, so nothing was deleted", id)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	t.publish(Phone{})
+	return nil
 }

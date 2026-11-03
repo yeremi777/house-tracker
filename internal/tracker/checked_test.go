@@ -112,3 +112,65 @@ func TestUndoRefusesWhatIsNotChecked(t *testing.T) {
 		t.Error("Reopen of an unknown listing succeeded, want error")
 	}
 }
+
+func TestDeleteCheckedRemovesOnlyCheckedListingsForGood(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	offer := &fakeClassifier{reply: func(tracker.PostToClassify) tracker.Classification {
+		return tracker.Classification{Kind: tracker.KindOffer}
+	}}
+	items := []tracker.SourceItem{
+		textItem("skip", "kost wa 081111111111"),
+		textItem("keep", "kost wa 082222222222"),
+		textItem("done", "kost dm for details"),
+		textItem("open", "kontrakan dm me"),
+	}
+	h.curateWith(t, items, offer)
+	skipped, kept := phone(t, "081111111111"), phone(t, "082222222222")
+	in, err := h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done, open int64
+	for _, l := range in.LinkOnly {
+		if l.URL == "https://facebook.com/done" {
+			done = l.ID
+		} else {
+			open = l.ID
+		}
+	}
+	if err := h.tracker.MarkDone(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tracker.Skip(ctx, skipped); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.tracker.DeleteChecked(ctx, []tracker.Phone{skipped}, []int64{open}); err == nil {
+		t.Error("deleting an open link-only listing succeeded, want error")
+	}
+	if err := h.tracker.DeleteChecked(ctx, []tracker.Phone{kept}, []int64{done}); err == nil {
+		t.Error("deleting a number in the inbox succeeded, want error")
+	}
+	if checked, err := h.tracker.Checked(ctx); err != nil || len(checked.Skipped) != 1 || len(checked.Done) != 1 {
+		t.Fatalf("checked after refused deletes = %+v, %v; want both still there", checked, err)
+	}
+
+	if err := h.tracker.DeleteChecked(ctx, []tracker.Phone{skipped}, []int64{done}); err != nil {
+		t.Fatal(err)
+	}
+	h.curateWith(t, items, offer)
+	h.list(t, "081111111111", tracker.Kost, 0)
+
+	checked, err := h.tracker.Checked(ctx)
+	if err != nil || len(checked.Done) != 0 || len(checked.Skipped) != 1 || len(checked.Skipped[0].Listings) != 1 || checked.Skipped[0].Listings[0].Source != "manual" {
+		t.Errorf("checked after delete = %+v, %v; want only the new manual listing of the still skipped number", checked, err)
+	}
+	in, err = h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.UnknownPrice) != 1 || in.UnknownPrice[0].Phone != kept || len(in.LinkOnly) != 1 || in.LinkOnly[0].ID != open {
+		t.Errorf("inbox after delete = %+v, want only %s and link-only %d", in, kept, open)
+	}
+}
