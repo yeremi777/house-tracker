@@ -135,7 +135,7 @@ func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
 		"Inbox at Rp 1.300.000: 1 in budget, 1 price unknown, 1 without WhatsApp",
 		"Rp 1.200.000 · kost · Tebet · +6281211112222 https://facebook.com/a",
 		"Rp 1.100.000 · kost · Kuningan https://threads.com/t/c",
-		"Approve on the dashboard:\n• On the local machine: http://127.0.0.1:8080\n• On other devices over the VPN: http://10.10.0.39:8080",
+		"Queue below, or open the dashboard for the rest:\n• On the local machine: http://127.0.0.1:8080\n• On other devices over the VPN: http://10.10.0.39:8080",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("/inbox misses %q:\n%s", want, got)
@@ -336,5 +336,78 @@ func TestCurationButtonsSwitchSourcesAndCurateInPlace(t *testing.T) {
 	}
 	if typed := answer(t, c, "/curation facebook off"); typed != "facebook is off. Send /curation and press Curate now to run a curation." {
 		t.Errorf("typed /curation facebook off = %q", typed)
+	}
+}
+
+// buttonsOf lists a reply's buttons as text=data, rows joined by " | ".
+func buttonsOf(r telegram.Reply) string {
+	var rows []string
+	for _, row := range r.Buttons {
+		var keys []string
+		for _, b := range row {
+			keys = append(keys, b.Text+"="+b.Data)
+		}
+		rows = append(rows, strings.Join(keys, " "))
+	}
+	return strings.Join(rows, " | ")
+}
+
+func queued(t *testing.T, tr *tracker.Tracker) []string {
+	t.Helper()
+	contacts, err := tr.Contacts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var phones []string
+	for _, c := range contacts {
+		phones = append(phones, c.Phone.String())
+	}
+	return phones
+}
+
+func TestInboxQueuesANumberAfterAskingFirst(t *testing.T) {
+	tr, _, c := setup(t)
+	ctx := context.Background()
+	for raw, price := range map[string]int64{"081111111111": 1_000_000, "082222222222": 0, "083333333333": 2_000_000, "084444444444": 0} {
+		if err := tr.AddListing(ctx, tracker.Listing{Phone: mustPhone(t, raw), Source: "manual", HouseType: tracker.Kost, Price: price}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tr.Skip(ctx, mustPhone(t, "084444444444")); err != nil {
+		t.Fatal(err)
+	}
+
+	shown := c.Answer(ctx, "/inbox")
+	if got := buttonsOf(shown); got != "Queue +6281111111111=queue:+6281111111111 | Queue +6282222222222=queue:+6282222222222" {
+		t.Errorf("/inbox buttons = %q, want one per in-budget and price-unknown number", got)
+	}
+	if !strings.Contains(shown.Text, "Price unknown:\n- price unknown · kost · +6282222222222") {
+		t.Errorf("/inbox misses the price-unknown number:\n%s", shown.Text)
+	}
+
+	ask := c.Press(ctx, "queue:+6281111111111")
+	if !strings.HasPrefix(ask.Text, "Queue +6281111111111? The Opener goes out within the send window.") ||
+		buttonsOf(ask) != "Yes, queue +6281111111111=yes:+6281111111111 Cancel=inbox" {
+		t.Errorf("a Queue tap = %q with %q, want a question with Yes and Cancel", ask.Text, buttonsOf(ask))
+	}
+	if cancelled := c.Press(ctx, "inbox"); cancelled.Text != shown.Text || buttonsOf(cancelled) != buttonsOf(shown) || len(queued(t, tr)) != 0 {
+		t.Errorf("Cancel = %q, want the list unchanged and nothing queued", cancelled.Text)
+	}
+
+	yes := c.Press(ctx, "yes:+6281111111111")
+	if !strings.HasPrefix(yes.Text, "Queued +6281111111111. The Opener goes out within the send window.") || strings.Contains(buttonsOf(yes), "queue:+6281111111111") {
+		t.Errorf("Yes = %q with %q, want it queued and gone from the buttons", yes.Text, buttonsOf(yes))
+	}
+	if got := queued(t, tr); len(got) != 1 || got[0] != "+6281111111111" {
+		t.Errorf("queue = %v, want +6281111111111", got)
+	}
+
+	for _, stale := range []string{"+6281111111111", "+6283333333333", "+6284444444444"} {
+		if refused := c.Press(ctx, "yes:"+stale); !strings.HasPrefix(refused.Text, stale+" is no longer in the Inbox, so nothing was queued.") {
+			t.Errorf("Yes for %s = %q, want a refusal", stale, refused.Text)
+		}
+	}
+	if got := queued(t, tr); len(got) != 1 {
+		t.Errorf("queue after stale taps = %v, want only the first number", got)
 	}
 }

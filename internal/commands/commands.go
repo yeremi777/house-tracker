@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,7 +90,11 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 	case "/chats":
 		reply, err = c.chats(ctx)
 	case "/inbox":
-		reply, err = c.inbox(ctx)
+		panel, err := c.inboxPanel(ctx)
+		if err != nil {
+			return telegram.Reply{Text: "That failed: " + err.Error()}
+		}
+		return panel
 	case "/curation":
 		if len(args) == 0 {
 			panel, err := c.curationPanel(ctx)
@@ -152,18 +157,30 @@ func (c *Commands) chats(ctx context.Context) (string, error) {
 	return b.String(), nil
 }
 
-func (c *Commands) inbox(ctx context.Context) (string, error) {
+// inboxPanel shows the Inbox counts, up to five numbers in budget and five with an unknown price, each with a Queue button,
+// and the posts without a WhatsApp number with their links.
+func (c *Commands) inboxPanel(ctx context.Context) (telegram.Reply, error) {
 	in, err := c.tracker.Inbox(ctx, c.budget)
 	if err != nil {
-		return "", err
+		return telegram.Reply{}, err
 	}
-	var b strings.Builder
+	var (
+		b       strings.Builder
+		buttons [][]telegram.Button
+	)
 	fmt.Fprintf(&b, "Inbox at Rp %s: %d in budget, %d price unknown, %d without WhatsApp",
 		rupiah(c.budget), len(in.InBudget), len(in.UnknownPrice), len(in.LinkOnly))
-	if len(in.InBudget) > 0 {
-		b.WriteString("\n\nIn budget:")
-		for _, e := range in.InBudget[:min(len(in.InBudget), shown)] {
+	for _, section := range []struct {
+		title   string
+		entries []tracker.InboxEntry
+	}{{"In budget", in.InBudget}, {"Price unknown", in.UnknownPrice}} {
+		if len(section.entries) == 0 {
+			continue
+		}
+		b.WriteString("\n\n" + section.title + ":")
+		for _, e := range section.entries[:min(len(section.entries), shown)] {
 			fmt.Fprintf(&b, "\n- %s", line(e.Listings[0], e.Phone.String()))
+			buttons = append(buttons, []telegram.Button{{Text: "Queue " + e.Phone.String(), Data: "queue:" + e.Phone.String()}})
 		}
 	}
 	if len(in.LinkOnly) > 0 {
@@ -172,8 +189,8 @@ func (c *Commands) inbox(ctx context.Context) (string, error) {
 			fmt.Fprintf(&b, "\n- %s", line(l, ""))
 		}
 	}
-	b.WriteString("\n\nApprove on the dashboard:" + c.dashboardLinks())
-	return b.String(), nil
+	b.WriteString("\n\nQueue below, or open the dashboard for the rest:" + c.dashboardLinks())
+	return telegram.Reply{Text: b.String(), Buttons: buttons}, nil
 }
 
 // line formats a Listing as price, type, area, number, and post link.
@@ -241,8 +258,67 @@ func (c *Commands) switchSource(ctx context.Context, args []string) string {
 	return fmt.Sprintf("%s is %s. Send /curation and press Curate now to run a curation.", args[0], args[1])
 }
 
-// Press answers a tap on a button under the curation panel with the panel as it now is, below what the tap did.
+// Press answers a tap on a button under a reply with that reply as it now is, below what the tap did.
 func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
+	action, rest, _ := strings.Cut(data, ":")
+	switch {
+	case action == "queue", action == "yes", data == "inbox":
+		return c.pressInbox(ctx, action, rest)
+	}
+	return c.pressCuration(ctx, data)
+}
+
+// pressInbox asks before queueing a number, queues it on Yes, and shows the Inbox again on Cancel.
+func (c *Commands) pressInbox(ctx context.Context, action, raw string) telegram.Reply {
+	panel, err := c.inboxPanel(ctx)
+	if err != nil {
+		return telegram.Reply{Text: "That failed: " + err.Error()}
+	}
+	if action == "inbox" || action == "" {
+		return panel
+	}
+	phone, err := tracker.ParsePhone(raw)
+	if err != nil {
+		panel.Text = "That button is out of date.\n\n" + panel.Text
+		return panel
+	}
+	if action == "queue" {
+		return telegram.Reply{
+			Text: fmt.Sprintf("Queue %s? The Opener goes out within the send window.\n\n%s", phone, panel.Text),
+			Buttons: [][]telegram.Button{{
+				{Text: "Yes, queue " + phone.String(), Data: "yes:" + phone.String()},
+				{Text: "Cancel", Data: "inbox"},
+			}},
+		}
+	}
+	var lead string
+	in, err := c.tracker.Inbox(ctx, c.budget)
+	switch {
+	case err != nil:
+		lead = "That failed: " + err.Error()
+	case !inInbox(in, phone):
+		lead = phone.String() + " is no longer in the Inbox, so nothing was queued."
+	default:
+		if err := c.tracker.Approve(ctx, phone); err != nil {
+			lead = "Nothing was queued: " + err.Error()
+		} else {
+			lead = "Queued " + phone.String() + ". The Opener goes out within the send window."
+		}
+	}
+	if panel, err = c.inboxPanel(ctx); err != nil {
+		return telegram.Reply{Text: lead + "\n\nThat failed: " + err.Error()}
+	}
+	panel.Text = lead + "\n\n" + panel.Text
+	return panel
+}
+
+func inInbox(in tracker.Inbox, phone tracker.Phone) bool {
+	listed := func(e tracker.InboxEntry) bool { return e.Phone == phone }
+	return slices.ContainsFunc(in.InBudget, listed) || slices.ContainsFunc(in.UnknownPrice, listed)
+}
+
+// pressCuration answers a tap under the curation panel with the panel as it now is, below what the tap did.
+func (c *Commands) pressCuration(ctx context.Context, data string) telegram.Reply {
 	var lead string
 	action, source, _ := strings.Cut(data, ":")
 	name, state, _ := strings.Cut(source, ":")
