@@ -456,8 +456,16 @@ func TestEveryPageLinksEverySectionAndMarksItsOwn(t *testing.T) {
 	for _, path := range pages {
 		current := path
 		page := get(t, srv, path)
+		if !regexp.MustCompile(`<a href="/"[^>]*class="brand"[^>]*>House Tracker</a>`).MatchString(page) {
+			t.Errorf("%s: the brand does not link to the inbox", path)
+		}
+		start, end := strings.Index(page, "<nav>"), strings.Index(page, "</nav>")
+		if start < 0 || end < start {
+			t.Fatalf("%s has no nav", path)
+		}
+		nav := page[start:end]
 		for _, href := range pages {
-			link := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(href) + `"[^>]*>`).FindString(page)
+			link := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(href) + `"[^>]*>`).FindString(nav)
 			if link == "" {
 				t.Errorf("%s has no link to %s", path, href)
 				continue

@@ -17,16 +17,17 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display: flex; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
-header strong { font-size: 16px; }
+.brand { font-size: 16px; font-weight: 700; color: var(--text); text-decoration: none; }
 nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -8px; }
 nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 6px 8px; border-radius: 8px; }
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); font-weight: 600; background: var(--bg); }
-main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+main { padding: 20px 16px 48px; }
+main.narrow { max-width: 860px; }
 @media (min-width: 900px) {
   body { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
   header { position: sticky; top: 0; height: 100vh; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 20px; padding: 20px 12px; border-bottom: 0; border-right: 1px solid var(--line); }
-  header strong { padding: 0 8px; }
+  .brand { padding: 0 8px; }
   nav { flex-direction: column; margin: 0; }
   nav a { padding: 8px; }
   main { margin: 0; padding: 28px 32px 48px; width: 100%; }
@@ -34,6 +35,11 @@ main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
 h1 { font-size: 20px; margin: 0 0 16px; }
 h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; align-items: start; }
+.cards > .card { margin: 0; }
+.cards > p { grid-column: 1 / -1; margin: 0; }
+.note.clamped { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+button.more { background: none; border: 0; padding: 2px 0; color: var(--accent); font-weight: 600; }
 .row { display: flex; gap: 12px; align-items: flex-start; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
@@ -67,11 +73,30 @@ a { color: var(--accent); }
 #live { display: none; }
 #live.show { display: block; }
 </style>
+<script>
+function clampNotes() {
+  document.querySelectorAll(".note:not([data-clamp])").forEach(note => {
+    note.dataset.clamp = "";
+    note.classList.add("clamped");
+    if (note.scrollHeight <= note.clientHeight + 1) {
+      note.classList.remove("clamped");
+      return;
+    }
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "more";
+    more.textContent = "Show more";
+    more.onclick = () => { more.textContent = note.classList.toggle("clamped") ? "Show more" : "Show less"; };
+    note.after(more);
+  });
+}
+document.addEventListener("DOMContentLoaded", clampNotes);
+</script>
 </head>
 {{end}}
 
 {{define "nav"}}<header>
-  <strong>House Tracker</strong>
+  <a href="/" class="brand">House Tracker</a>
   <nav>
     <a href="/" {{if eq . "inbox"}}aria-current="page"{{end}}>Inbox</a>
     <a href="/checked" {{if eq . "checked"}}aria-current="page"{{end}}>Checked</a>
@@ -86,13 +111,14 @@ a { color: var(--accent); }
 new EventSource("/events").addEventListener("change", async () => {
   const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
   document.querySelector("main").replaceWith(page.querySelector("main"));
+  clampNotes();
 });
 </script>
 {{end}}
 
-{{define "listing"}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener">open post</a>{{end}}{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</div>{{end}}
+{{define "listing"}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener">open post</a>{{end}}{{if .Note}}<div class="muted note">{{.Note}}</div>{{end}}</div>{{end}}
 
-{{define "entries"}}{{range .}}
+{{define "entries"}}<div class="cards">{{range .}}
 <div class="card row">
   <input type="checkbox" name="phone" value="{{.Phone}}" id="p{{.Phone}}" aria-label="Approve {{.Phone}}">
   <div class="grow">
@@ -100,7 +126,7 @@ new EventSource("/events").addEventListener("change", async () => {
     {{range .Listings}}{{template "listing" .}}{{end}}
   </div>
 </div>
-{{else}}<p class="muted">Nothing here.</p>{{end}}{{end}}
+{{else}}<p class="muted">Nothing here.</p>{{end}}</div>{{end}}
 
 {{define "inbox"}}{{template "head" "Inbox"}}
 <body>
@@ -122,12 +148,12 @@ new EventSource("/events").addEventListener("change", async () => {
   </form>
   <section id="link-only"><h2>No WhatsApp number</h2>
     <p class="muted">Follow these up yourself through the post, then mark them done.</p>
-    {{range .Inbox.LinkOnly}}
+    <div class="cards">{{range .Inbox.LinkOnly}}
     <div class="card row">
       <div class="grow">{{template "listing" .}}</div>
       <form method="post" action="/link-only/{{.ID}}/done"><input type="hidden" name="budget" value="{{$.Budget}}"><button type="submit">Done</button></form>
     </div>
-    {{else}}<p class="muted">Nothing here.</p>{{end}}
+    {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
   </section>
 </main>
 <script>
@@ -145,7 +171,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   {{range .Errors}}<p class="error">{{.}}</p>{{end}}
   <form method="post" action="/checked/delete">
     <section id="skipped"><h2>Skipped numbers</h2>
-    {{range .Checked.Skipped}}
+    <div class="cards">{{range .Checked.Skipped}}
     <div class="card row">
       <input type="checkbox" name="phone" value="{{.Phone}}" id="s{{.Phone}}" aria-label="Select {{.Phone}}">
       <div class="grow">
@@ -154,16 +180,16 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
       </div>
       <button type="submit" class="secondary" formaction="/checked/undo" name="unskip" value="{{.Phone}}">Undo</button>
     </div>
-    {{else}}<p class="muted">Nothing here.</p>{{end}}
+    {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
     </section>
     <section id="done"><h2>Done, no WhatsApp number</h2>
-    {{range .Checked.Done}}
+    <div class="cards">{{range .Checked.Done}}
     <div class="card row">
       <input type="checkbox" name="listing" value="{{.ID}}" aria-label="Select this post">
       <div class="grow">{{template "listing" .}}</div>
       <button type="submit" class="secondary" formaction="/checked/undo" name="reopen" value="{{.ID}}">Undo</button>
     </div>
-    {{else}}<p class="muted">Nothing here.</p>{{end}}
+    {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
     </section>
     {{if or .Checked.Skipped .Checked.Done}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button><p class="muted">Removes the selected numbers and posts for good. This can't be undone, and they never come back to the Inbox.</p></div>{{end}}
   </form>
@@ -179,6 +205,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   <p class="muted">Nothing is fetched until you press Curate now. Only the Sources that are on take part, and Telegram gets a summary when the Curation ends.</p>
   {{range .Errors}}<p class="error">{{.}}</p>{{end}}
   <section id="sources"><h2>Sources</h2>
+  <div class="cards">
   {{range .Sources}}
   <div class="card row source">
     <div class="grow">
@@ -191,6 +218,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
     {{end}}
   </div>
   {{end}}
+  </div>
   </section>
   <form method="post" action="/curation/run" class="actions"><button type="submit">Curate now</button><p class="muted">Only a Curation spends Apify credit and classifier quota.</p></form>
   <section id="status"><h2>Last curation</h2>
@@ -214,7 +242,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 {{define "new-listing"}}{{template "head" "Add listing"}}
 <body>
 {{template "nav" "new"}}
-<main>
+<main class="narrow">
   <h1>Add listing</h1>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   <form method="post" action="/listings" class="card">
@@ -240,12 +268,14 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 {{template "nav" "conversations"}}
 <main>
   <h1>Conversations</h1>
+  <div class="cards">
   {{range .}}
   <a class="card row" href="/conversations/{{.Phone}}" style="text-decoration:none;color:inherit">
     <div class="grow"><span class="phone">{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</span><div class="muted">{{.HouseType}} · {{when .LastActivity}}</div></div>
     {{if .WaitingOnYou}}<span class="tag waiting">waiting on you</span>{{else}}<span class="tag">{{.Status}}</span>{{end}}{{if eq .ReachedBy "you"}} <span class="tag">by you</span>{{end}}
   </a>
   {{else}}<p class="muted">No contacts yet. Approve numbers in the Inbox.</p>{{end}}
+  </div>
 </main>
 {{template "live-swap"}}
 </body>
@@ -254,7 +284,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 {{define "conversation"}}{{template "head" "Conversation"}}
 <body>
 {{template "nav" "conversations"}}
-<main>
+<main class="narrow">
   <h1>{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</h1>
   <p><a href="{{waLink .Phone}}">Open in WhatsApp</a></p>
   {{if .Listings}}<h2>Listings</h2>{{range .Listings}}{{template "listing" .}}{{end}}{{end}}
