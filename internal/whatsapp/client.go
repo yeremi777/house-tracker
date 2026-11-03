@@ -148,7 +148,7 @@ func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner
 			c.recordHistory(ctx, tr, e)
 		case *events.OfflineSyncCompleted:
 			if err := r.CatchUpDone(ctx); err != nil {
-				log.Printf("summarize missed replies: %v", err)
+				log.Printf("tell the operator about missed replies: %v", err)
 			}
 		case *events.LoggedOut:
 			stop(r.LoggedOut(ctx))

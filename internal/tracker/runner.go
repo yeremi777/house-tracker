@@ -246,15 +246,28 @@ func replyAlert(name string, m Message) string {
 	return fmt.Sprintf("%s replied:\n%s\n%s", displayName(name, m.Phone), text, waLink(m.Phone))
 }
 
-// CatchUpDone sends one line asking the operator to check /waiting when replies arrived while the service was off.
+// CatchUpDone sends one line asking the operator to check /waiting when Contacts who replied while the service was off
+// are still Waiting on you.
 func (r *Runner) CatchUpDone(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.missed) == 0 {
 		return nil
 	}
-	if err := r.notifier.Notify(ctx, contacts(len(r.missed))+" replied while the tracker was off. Send /waiting to see them."); err != nil {
-		return fmt.Errorf("alert missed replies: %w", err)
+	waiting, err := r.tracker.WaitingOnYou(ctx)
+	if err != nil {
+		return err
+	}
+	still := 0
+	for _, w := range waiting {
+		if slices.Contains(r.missed, w.Phone) {
+			still++
+		}
+	}
+	if still > 0 {
+		if err := r.notifier.Notify(ctx, contacts(still)+" replied while the tracker was off. Send /waiting to see them."); err != nil {
+			return fmt.Errorf("alert missed replies: %w", err)
+		}
 	}
 	r.missed = nil
 	return nil

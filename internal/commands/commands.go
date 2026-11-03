@@ -62,7 +62,8 @@ func New(tr *tracker.Tracker, budget int64, dashboard []DashboardLink, curator *
 	if curator == nil {
 		return nil, errors.New("commands need the curator")
 	}
-	return &Commands{tracker: tr, curator: curator, budget: budget, dashboard: dashboard}, nil
+	// Form ids start at the start-up second, so a form button left over from an earlier run never matches a new form.
+	return &Commands{tracker: tr, curator: curator, budget: budget, dashboard: dashboard, formSeq: int(time.Now().Unix())}, nil
 }
 
 // dashboardLinks lists each dashboard address on its own line with who can open it.

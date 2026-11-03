@@ -1,7 +1,7 @@
 # Architecture
 
 ## What this is
-House Tracker is a single-operator service that runs on the operator's laptop. It curates kost and kontrakan Listings in Jakarta from social media and maps. It sends each approved Contact one Opener from the operator's own WhatsApp number. It alerts the operator on Telegram while any Contact is Waiting on you.
+House Tracker is a single-operator service that runs on the operator's laptop. It curates kost and kontrakan Listings in Jakarta from social media and maps. It sends each approved Contact one Opener from the operator's own WhatsApp number. It alerts the operator on Telegram when a Contact replies.
 
 ## Modules
 - **tracker**: owns Contacts, Listings, Link-only Listings, the Inbox, Checked, the Queue, Curation with its Source switches, and every rule about Openers and alerts. It is the only module that writes the tracker's tables.

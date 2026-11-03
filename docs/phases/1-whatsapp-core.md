@@ -11,8 +11,7 @@ The tracker sends each Contact one Opener from your own WhatsApp number and tell
 - Tracks a landlord you chat by hand: when a number with a Listing exchanges a message with you, it becomes a Contact marked "by you", with no Opener.
 - Saves shared locations and Google Maps links from replies.
 - Sends a Telegram alert for each reply.
-- Repeats the alert every 30 minutes while a Contact is Waiting on you.
-- Sends one summary of the replies that came while the tracker was off.
+- Sends one line asking you to check `/waiting` when owners replied while the tracker was off and still wait on you.
 
 ## Rules
 
