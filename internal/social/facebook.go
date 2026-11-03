@@ -50,7 +50,7 @@ type groupPost struct {
 }
 
 // Page runs the actor for the group at cursor and returns its newest posts first.
-func (f *Facebook) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
+func (f *Facebook) Page(ctx context.Context, cursor string, _ time.Time) ([]tracker.SourceItem, string, error) {
 	index := 0
 	if cursor != "" {
 		var err error

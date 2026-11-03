@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -20,10 +21,11 @@ type SourceItem struct {
 	Post    *Post
 }
 
-// Post is a free-text social media post.
+// Post is a free-text social media post; a zero PostedAt means the Source gave no readable date.
 type Post struct {
-	Text string
-	URL  string
+	Text     string
+	URL      string
+	PostedAt time.Time
 }
 
 type Kind string
@@ -57,8 +59,8 @@ type Classifier interface {
 // Source pages through its items, newest first where it has an order.
 type Source interface {
 	Name() string
-	// Page returns the items at cursor and the next cursor; "" is the first page and the end.
-	Page(ctx context.Context, cursor string) (items []SourceItem, next string, err error)
+	// Page returns the items at cursor, newer than since where the Source can filter, and the next cursor; "" is the first page and the end.
+	Page(ctx context.Context, cursor string, since time.Time) (items []SourceItem, next string, err error)
 }
 
 // CurationReport counts what one Curation of one Source did.
@@ -69,6 +71,7 @@ type CurationReport struct {
 	Listings      int
 	LinkOnly      int
 	Duplicates    int
+	Old           int
 	Unclassified  int
 	ClassifyError error
 }
@@ -84,8 +87,8 @@ type pendingPost struct {
 	copies      []string
 }
 
-// Curate reads up to limit unseen items from src, fetching at most five times limit.
-func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
+// Curate reads up to limit unseen items no older than maxAge from src, fetching at most five times limit.
+func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time.Duration, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {
 		return report, fmt.Errorf("curation limit for %s must be at least 1", report.Source)
@@ -99,7 +102,7 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 	ceiling := 5 * limit
 	cursor := ""
 	for report.New < limit && report.Fetched < ceiling {
-		items, next, err := src.Page(ctx, cursor)
+		items, next, err := src.Page(ctx, cursor, time.Time{})
 		if err != nil {
 			return report, errors.Join(fmt.Errorf("curate %s: %w", report.Source, err), flush())
 		}

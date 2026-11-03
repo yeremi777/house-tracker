@@ -44,6 +44,14 @@ _Avoid_: request post
 The Contacts found by Curations that wait for the operator's approval.
 _Avoid_: review queue, candidates
 
+**Skipped number**:
+A number the operator took out of the Inbox without approving it; it stays out, even when it posts again, until the operator undoes the skip.
+_Avoid_: dismissed, rejected, blocked
+
+**Checked**:
+The done Link-only Listings and the Skipped numbers; the operator can undo each one.
+_Avoid_: archive, history, done list
+
 **Queue**:
 The approved Contacts waiting for their Opener to be sent.
 _Avoid_: outbox, blast list

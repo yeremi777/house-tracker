@@ -29,7 +29,7 @@ func (quiet) Notify(context.Context, string) error { return nil }
 type item struct{ items []tracker.SourceItem }
 
 func (s item) Name() string { return "fb" }
-func (s item) Page(context.Context, string) ([]tracker.SourceItem, string, error) {
+func (s item) Page(context.Context, string, time.Time) ([]tracker.SourceItem, string, error) {
 	return s.items, "", nil
 }
 
@@ -121,7 +121,7 @@ func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
 		"unpriced": {Kind: tracker.KindOffer},
 		"dmonly":   {Kind: tracker.KindOffer, Price: 1_100_000, Area: "Kuningan"},
 	}
-	if _, err := tr.Curate(context.Background(), src, 10, cls); err != nil {
+	if _, err := tr.Curate(context.Background(), src, 10, 72*time.Hour, cls); err != nil {
 		t.Fatal(err)
 	}
 

@@ -37,6 +37,7 @@ type config struct {
 	} `json:"dashboard"`
 	Curation struct {
 		Limits map[string]int `json:"limits"`
+		MaxAge duration       `json:"max_age"`
 	} `json:"curation"`
 	Facebook struct {
 		Groups        []string `json:"groups"`

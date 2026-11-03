@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/social"
 )
@@ -45,7 +46,7 @@ func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, next, err := fb.Page(context.Background(), "")
+	items, next, err := fb.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,11 +78,11 @@ func TestPageRunsOneGroupPerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, next, err := fb.Page(context.Background(), "")
+	first, next, err := fb.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, last, err := fb.Page(context.Background(), next)
+	second, last, err := fb.Page(context.Background(), next, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = fb.Page(context.Background(), "")
+	_, _, err = fb.Page(context.Background(), "", time.Time{})
 
 	if err == nil || !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "token is not valid") || strings.Contains(err.Error(), "apify_api_secret") {
 		t.Errorf("error = %v, want the 401 with apify's message and no token", err)

@@ -6,9 +6,12 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
+
+const maxAge = 72 * time.Hour
 
 // fakeSource serves items newest first in pages of pageSize and records every page it was asked for.
 type fakeSource struct {
@@ -20,7 +23,7 @@ type fakeSource struct {
 
 func (f *fakeSource) Name() string { return f.name }
 
-func (f *fakeSource) Page(_ context.Context, cursor string) ([]tracker.SourceItem, string, error) {
+func (f *fakeSource) Page(_ context.Context, cursor string, _ time.Time) ([]tracker.SourceItem, string, error) {
 	f.pages++
 	start := 0
 	if cursor != "" {
@@ -53,7 +56,7 @@ func newest(t *testing.T, from, to int) []tracker.SourceItem {
 
 func (h *harness) curate(t *testing.T, src tracker.Source, limit int) tracker.CurationReport {
 	t.Helper()
-	report, err := h.tracker.Curate(context.Background(), src, limit, nil)
+	report, err := h.tracker.Curate(context.Background(), src, limit, maxAge, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +150,7 @@ func TestOneNumberFromTwoSourcesIsOneInboxEntry(t *testing.T) {
 
 func TestCurateRefusesANonPositiveLimit(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0, nil); err == nil {
+	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0, maxAge, nil); err == nil {
 		t.Error("Curate with limit 0 succeeded, want error")
 	}
 }

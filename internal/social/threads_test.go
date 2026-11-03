@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/social"
 )
@@ -22,7 +23,7 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, next, err := th.Page(context.Background(), "")
+	items, next, err := th.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +54,11 @@ func TestThreadsPageRunsOneKeywordPerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, next, err := th.Page(context.Background(), "")
+	_, next, err := th.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, last, err := th.Page(context.Background(), next)
+	second, last, err := th.Page(context.Background(), next, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestThreadsPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = th.Page(context.Background(), "")
+	_, _, err = th.Page(context.Background(), "", time.Time{})
 
 	if err == nil || !strings.Contains(err.Error(), "402") || !strings.Contains(err.Error(), "kost jakarta selatan") || strings.Contains(err.Error(), "apify_api_secret") {
 		t.Errorf("error = %v, want the 402 naming the keyword, without the token", err)

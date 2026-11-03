@@ -63,7 +63,7 @@ type pending struct {
 }
 
 // Page reads the next pending page, breadth first: page 1 of every query before any page 2.
-func (s *Source) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
+func (s *Source) Page(ctx context.Context, cursor string, _ time.Time) ([]tracker.SourceItem, string, error) {
 	queue, err := s.parseCursor(cursor)
 	if err != nil {
 		return nil, "", err

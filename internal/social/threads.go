@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
@@ -58,7 +59,7 @@ func (u *unixTime) UnmarshalJSON(b []byte) error {
 }
 
 // Page searches the keyword at cursor, newest first; the actor bills every post it returns.
-func (t *Threads) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
+func (t *Threads) Page(ctx context.Context, cursor string, _ time.Time) ([]tracker.SourceItem, string, error) {
 	index := 0
 	if cursor != "" {
 		var err error

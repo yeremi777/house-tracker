@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/places"
 	"github.com/yeremi777/house-tracker/internal/tracker"
@@ -53,7 +54,7 @@ func TestPageReadsPlacesWithAMobileNumberAsListings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, next, err := src.Page(context.Background(), "")
+	items, next, err := src.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestPageReadsTheFirstPageOfEveryAreaBeforeGoingDeeper(t *testing.T) {
 	var ids []string
 	cursor := ""
 	for range 4 {
-		items, next, err := src.Page(context.Background(), cursor)
+		items, next, err := src.Page(context.Background(), cursor, time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +128,7 @@ func TestPageReportsGoogleErrorsWithoutTheKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = src.Page(context.Background(), "")
+	_, _, err = src.Page(context.Background(), "", time.Time{})
 	if err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "has not been used") || strings.Contains(err.Error(), "secret-key") {
 		t.Errorf("error = %v, want the 403 with google's message and no key", err)
 	}

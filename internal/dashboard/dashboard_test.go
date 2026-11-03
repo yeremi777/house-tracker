@@ -245,7 +245,7 @@ func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price int64) {
 	t.Helper()
 	src := &oneItem{item: tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://threads.com/t/" + id}}}
 	c := classifyAs{tracker.Classification{Kind: tracker.KindOffer, Price: price, Area: "Kuningan"}}
-	if _, err := tr.Curate(context.Background(), src, 5, c); err != nil {
+	if _, err := tr.Curate(context.Background(), src, 5, 72*time.Hour, c); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -253,7 +253,7 @@ func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price int64) {
 type oneItem struct{ item tracker.SourceItem }
 
 func (o *oneItem) Name() string { return "threads" }
-func (o *oneItem) Page(context.Context, string) ([]tracker.SourceItem, string, error) {
+func (o *oneItem) Page(context.Context, string, time.Time) ([]tracker.SourceItem, string, error) {
 	return []tracker.SourceItem{o.item}, "", nil
 }
 
@@ -292,7 +292,7 @@ func TestInboxListsLinkOnlyListingsWithTheirPostUntilDone(t *testing.T) {
 func TestListingsShowTheirPostLink(t *testing.T) {
 	tr, srv := setup(t)
 	src := &oneItem{item: tracker.SourceItem{ID: "p1", Post: &tracker.Post{Text: "kost tebet WA 0812 3456 7890", URL: "https://facebook.com/groups/1/posts/p1"}}}
-	if _, err := tr.Curate(context.Background(), src, 5, classifyAs{tracker.Classification{Kind: tracker.KindOffer}}); err != nil {
+	if _, err := tr.Curate(context.Background(), src, 5, 72*time.Hour, classifyAs{tracker.Classification{Kind: tracker.KindOffer}}); err != nil {
 		t.Fatal(err)
 	}
 
