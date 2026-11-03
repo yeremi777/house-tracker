@@ -46,6 +46,9 @@ func TestSourceSwitchesStartOffAndKeepTheirStateAcrossRestarts(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
 	fb, th := &fakeSource{name: "facebook", pageSize: 5}, &fakeSource{name: "threads", pageSize: 5}
 	cur := h.curatorFor(t, fb, th, nil)
+	if fb.pages+th.pages != 0 {
+		t.Errorf("building the curator fetched %d pages, want none", fb.pages+th.pages)
+	}
 
 	for name, s := range switches(t, cur) {
 		if s.On {
@@ -86,6 +89,11 @@ func TestNewCuratorRefusesASourceWithoutALimit(t *testing.T) {
 		map[string]int{}, maxAge, nil, h.notifier)
 	if err == nil {
 		t.Error("NewCurator without a facebook limit succeeded, want error")
+	}
+	_, err = tracker.NewCurator(context.Background(), h.tracker, []tracker.CuratorSource{{Name: "facebook", Source: &fakeSource{name: "threads"}}},
+		map[string]int{"facebook": 10}, maxAge, nil, h.notifier)
+	if err == nil {
+		t.Error("NewCurator with a source named differently succeeded, want error")
 	}
 }
 

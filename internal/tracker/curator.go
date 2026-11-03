@@ -73,6 +73,8 @@ func NewCurator(ctx context.Context, tr *Tracker, sources []CuratorSource, limit
 			return nil, fmt.Errorf("curation source %q must have a unique name", s.Name)
 		case s.Source == nil && s.Unavailable == "":
 			return nil, fmt.Errorf("curation source %s needs a source or the reason it is unavailable", s.Name)
+		case s.Source != nil && s.Source.Name() != s.Name:
+			return nil, fmt.Errorf("curation source %s is named %s by its source", s.Name, s.Source.Name())
 		case s.Source != nil && limits[s.Name] < 1:
 			return nil, fmt.Errorf("curation source %s needs a limit of at least 1", s.Name)
 		}
@@ -199,7 +201,7 @@ func curationSummary(run CurationRun, reread ReReadReport, rereadErr error, maxA
 	}
 	for _, r := range run.Runs {
 		fmt.Fprintf(&b, "\n• %s: %d fetched, %d new, %d listings, %d link-only, %d older than %s",
-			r.Source, r.Fetched, r.New, r.Listings, r.LinkOnly, r.Old, Hours(maxAge))
+			r.Source, r.Fetched, r.New, r.Listings, r.LinkOnly, r.Old, hours(maxAge))
 		if r.ClassifyError != nil {
 			fmt.Fprintf(&b, "; classifier failed, %d posts wait unclassified", r.Unclassified)
 		}
@@ -210,8 +212,8 @@ func curationSummary(run CurationRun, reread ReReadReport, rereadErr error, maxA
 	return b.String()
 }
 
-// Hours writes a whole number of hours as "72h" and anything else as Go writes it.
-func Hours(d time.Duration) string {
+// hours writes a whole number of hours as "72h" and anything else as Go writes it.
+func hours(d time.Duration) string {
 	if d%time.Hour == 0 {
 		return fmt.Sprintf("%dh", d/time.Hour)
 	}

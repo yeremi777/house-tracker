@@ -46,29 +46,26 @@ A Source without its keys is off, and the run log says why.
    ```sh
    make run
    ```
-2. Read the log. Each Source logs one line, such as `curation facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified, 3 duplicates, 4 older than 72h0m0s`. Then `connected to whatsapp` shows.
-3. Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN.
+2. Read the log until `connected to whatsapp` shows. Nothing is fetched yet: a Curation runs only when you ask for it.
+3. Curate when you want new Listings. On Telegram, `/curation` shows each Source switch, `/curation facebook on` turns one on, and `/curate` runs a Curation of the Sources that are on. A `Curation done` message follows with one line per Source, such as `• facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 4 older than 72h`.
+4. Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN.
    - **Inbox**: tick the numbers to message and press **Queue selected**. For the Link-only Listings under No WhatsApp number, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.
    - **Add listing**: a number you found yourself goes to the Inbox. `./tracker send <number> <kost|kontrakan>` queues it directly, after `make build`.
-4. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot.
-5. Stop with Ctrl+C. The Queue keeps its Contacts until the next run.
+5. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot.
+6. Stop with Ctrl+C. The Queue keeps its Contacts until the next run.
 
-A run every two to three days stays inside the free Apify credit. For a cheaper run, read fewer posts:
-
-```sh
-make run LIMIT=facebook=10,threads=10
-```
+Only a Curation spends Apify credit, and only for the Sources switched on. To read fewer posts per Curation, lower `curation.limits` in `config.json`.
 
 ## When something goes wrong
 
 | Log line or alert | Meaning | Fix |
 |---|---|---|
-| `telegram bot token is required` or `facebook source off: SCRAPER_TOKEN is not set` | A key is missing in `.env` | Fill it in, then `make run` again |
+| `telegram bot token is required`, or `/curation` shows `facebook: unavailable (SCRAPER_TOKEN is not set)` | A key is missing in `.env` | Fill it in, then `make run` again |
 | `not linked; run tracker pair <your number> first` | WhatsApp is not linked | Run `make pair NUMBER=08xxxxxxxxxx` |
 | `whatsapp session logged out`, and a Telegram alert | The device was removed on your phone | Run `make pair NUMBER=08xxxxxxxxxx` again |
 | `already linked; to pair again, ...` | An old link is still stored | Log the device out on your phone, run `make run` once, then pair |
 | `another process connected with this session` | Two trackers run at once | Stop the other one |
-| `classifier failed, so its posts are unclassified in the inbox` | The free model is busy or rate-limited | Nothing is lost: the next run reads them again. If it keeps failing, set another free model in `llm.model` |
-| `apify 402 ...` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `LIMIT` |
+| `classifier failed, N posts wait unclassified` in `Curation done` | The free model is busy or rate-limited | Nothing is lost: the next Curation reads them again. If it keeps failing, set another free model in `llm.model` |
+| `stopped early: ... apify 402 ...` in `Curation done` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `curation.limits` |
 | `send opener: ...` | One Opener failed to send | The Contact stays in the Queue and is tried again |

@@ -1,7 +1,6 @@
 BIN    := tracker
 # caffeinate keeps a Mac awake while the tracker runs; other systems run it as is.
 AWAKE  := $(if $(shell command -v caffeinate),caffeinate -i,)
-LIMITS := $(if $(LIMIT),--limit $(LIMIT),)
 
 .DEFAULT_GOAL := help
 .PHONY: help setup build pair run test
@@ -19,9 +18,9 @@ pair: build ## Link WhatsApp: make pair NUMBER=08xxxxxxxxxx
 	@[ -n "$(NUMBER)" ] || { echo "usage: make pair NUMBER=08xxxxxxxxxx"; exit 1; }
 	./$(BIN) pair $(NUMBER)
 
-run: build ## Start the tracker until Ctrl+C; a cheaper run: make run LIMIT=facebook=10,threads=10
+run: build ## Start the tracker until Ctrl+C; curate from the dashboard or /curate
 	@[ -f .env ] || { echo ".env is missing: run make setup and fill in the keys"; exit 1; }
-	set -a; . ./.env; set +a; $(AWAKE) ./$(BIN) run $(LIMITS)
+	set -a; . ./.env; set +a; $(AWAKE) ./$(BIN) run
 
 test: ## Run vet and the tests
 	go vet ./...

@@ -84,21 +84,6 @@ func TestShippedConfigCuratesKostOnGoogleMaps(t *testing.T) {
 	}
 }
 
-func TestParseLimitsOverridesTheConfigPerSource(t *testing.T) {
-	got, err := parseLimits("maps=5", map[string]int{"maps": 20})
-	if err != nil || got["maps"] != 5 {
-		t.Errorf("parseLimits(maps=5) = %v, %v; want maps 5", got, err)
-	}
-	if got, err := parseLimits("", map[string]int{"maps": 20}); err != nil || got["maps"] != 20 {
-		t.Errorf("parseLimits(\"\") = %v, %v; want the config's 20", got, err)
-	}
-	for _, bad := range []string{"maps", "maps=0", "maps=-1", "maps=x", "mamikos=10"} {
-		if _, err := parseLimits(bad, map[string]int{"maps": 20}); err == nil {
-			t.Errorf("parseLimits(%q) succeeded, want error", bad)
-		}
-	}
-}
-
 func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
 	cfg, err := loadConfig("../../config.json")
 	if err != nil {
@@ -110,12 +95,6 @@ func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
 	if cfg.LLM.BaseURL != "https://openrouter.ai/api/v1" || !strings.HasSuffix(cfg.LLM.Model, ":free") {
 		t.Errorf("llm = %+v, want openrouter with a free model", cfg.LLM)
 	}
-	if got, err := parseLimits("facebook=10,maps=3", cfg.Curation.Limits); err != nil || got["facebook"] != 10 || got["maps"] != 3 {
-		t.Errorf("parseLimits(facebook=10,maps=3) = %v, %v", got, err)
-	}
-	if _, err := parseLimits("fb=10", cfg.Curation.Limits); err == nil {
-		t.Error("parseLimits(fb=10) succeeded, want the source named facebook")
-	}
 }
 
 func TestShippedConfigSearchesThreadsForKost(t *testing.T) {
@@ -125,8 +104,5 @@ func TestShippedConfigSearchesThreadsForKost(t *testing.T) {
 	}
 	if !slices.Equal(cfg.Threads.Keywords, []string{"kost jakarta selatan", "kost jakarta"}) || cfg.Threads.PostsPerKeyword != 10 || cfg.Curation.Limits["threads"] != 30 {
 		t.Errorf("threads = %+v with limit %d, want the two kost keywords, 10 posts per keyword and a limit of 30", cfg.Threads, cfg.Curation.Limits["threads"])
-	}
-	if got, err := parseLimits("threads=5", cfg.Curation.Limits); err != nil || got["threads"] != 5 {
-		t.Errorf("parseLimits(threads=5) = %v, %v", got, err)
 	}
 }

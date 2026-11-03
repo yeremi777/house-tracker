@@ -32,7 +32,7 @@ Requirements: Go 1.26, a WhatsApp account, a Telegram bot, an [Apify](https://ap
 ```sh
 make setup                     # creates .env; fill in the keys
 make pair NUMBER=08xxxxxxxxxx  # your own number; enter the code under Linked devices > Link a device > Link with phone number instead
-make run                       # curate, then send and watch; Ctrl+C stops it
+make run                       # send and watch; /curate on Telegram curates; Ctrl+C stops it
 ```
 
 Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN, while it runs. `make` lists every command.
