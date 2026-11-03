@@ -5,7 +5,7 @@
 1. **Telegram bot.** In Telegram, message @BotFather, send `/newbot`, and copy the token. Send your new bot any message. Get your chat id from @userinfobot.
 2. **Apify.** Sign up at console.apify.com. Copy the token from Settings > API & Integrations. The free plan needs no card.
 3. **OpenRouter.** Create a key at openrouter.ai/keys. Under Settings > Privacy, allow the providers of free models.
-4. **Keys.** Run `make setup`, then fill in `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SCRAPER_TOKEN`, and `LLM_API_KEY` in `.env`. Leave `GOOGLE_PLACES_API_KEY` empty.
+4. **Keys.** Run `make setup`, then fill in `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SCRAPER_TOKEN`, and `LLM_API_KEY` in `.env`. Leave `GOOGLE_PLACES_API_KEY` empty; [Phase 7](phases/7-google-maps.md) says how to get one.
 5. **Settings.** In `config.json`, check `facebook.groups`, `threads.keywords`, and `dashboard.budget`.
 6. **Link WhatsApp.**
    ```sh
@@ -47,13 +47,13 @@ A Source without its keys is off, and the run log says why.
    ```
 2. Read the log. Each Source logs one line, such as `curation facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified`. Then `connected to whatsapp` shows.
 3. Open `http://127.0.0.1:8080`.
-   - **Inbox**: tick the numbers to message and press **Queue selected**. For the No WhatsApp number section, open the post link, follow up yourself, and press **Done**.
+   - **Inbox**: tick the numbers to message and press **Queue selected**. For the Link-only Listings under No WhatsApp number, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.
    - **Add listing**: a number you found yourself goes to the Inbox. `./tracker send <number> <kost|kontrakan>` queues it directly, after `make build`.
 4. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot.
 5. Stop with Ctrl+C. The Queue keeps its Contacts until the next run.
 
-A run every two days stays inside the free Apify credit. For a cheaper run, read fewer posts:
+A run every two to three days stays inside the free Apify credit. For a cheaper run, read fewer posts:
 
 ```sh
 make run LIMIT=facebook=10,threads=10
@@ -69,5 +69,5 @@ make run LIMIT=facebook=10,threads=10
 | `already linked; to pair again, ...` | An old link is still stored | Log the device out on your phone, run `make run` once, then pair |
 | `another process connected with this session` | Two trackers run at once | Stop the other one |
 | `classifier failed, so its posts are unclassified in the inbox` | The free model is busy or rate-limited | Nothing is lost: the next run reads them again. If it keeps failing, set another free model in `llm.model` |
-| `apify 402 ...` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `--limit` |
+| `apify 402 ...` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `LIMIT` |
 | `send opener: ...` | One Opener failed to send | The Contact stays in the Queue and is tried again |

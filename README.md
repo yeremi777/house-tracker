@@ -8,9 +8,9 @@ House Tracker finds kost and kontrakan for rent in Jakarta. It sends each approv
 - An LLM keeps the real kost and kontrakan offers, drops seekers and spam, and reads the house type, monthly price, and area.
 - A local dashboard shows the Listings against your Budget. You approve which Contacts get an Opener.
 - Sends the Opener `halo selamat <pagi|siang|sore|malam>, saya mau bertanya soal <kost|kontrakan>?` from your own WhatsApp, at most 20 a day, from 08:00 to 20:00 WIB.
-- Alerts you on Telegram on every reply, and reminds you while a Contact waits.
-- Answers `/waiting`, `/chats`, and `/inbox` on Telegram when you are away from the dashboard.
-- Keeps the post link of every Listing, so you can follow up by hand when a post gives no WhatsApp number.
+- Alerts you on Telegram on every reply, and reminds you while a Contact is Waiting on you.
+- Answers `/waiting`, `/chats`, `/inbox`, and `/dashboard` on Telegram when you are away from the dashboard.
+- Keeps the post link of every Listing. A post with no WhatsApp number becomes a Link-only Listing that you follow up by hand.
 
 ## How it works
 
@@ -31,7 +31,7 @@ Requirements: Go 1.26, a WhatsApp account, a Telegram bot, an [Apify](https://ap
 
 ```sh
 make setup                     # creates .env; fill in the keys
-make pair NUMBER=08xxxxxxxxxx  # your own number; enter the code under Linked devices > Link with phone number
+make pair NUMBER=08xxxxxxxxxx  # your own number; enter the code under Linked devices > Link a device > Link with phone number instead
 make run                       # curate, then send and watch; Ctrl+C stops it
 ```
 
@@ -46,7 +46,7 @@ Open `http://127.0.0.1:8080` while it runs. `make` lists every command.
 | Classifier | 1 request per 5 posts | OpenRouter free models: 50 requests a day |
 | Google Maps | one call per page of up to 20 places | 1,000 calls a month |
 
-The free Apify credit covers about 13 runs a month, so a run every two days fits.
+The free Apify credit covers about 13 runs a month, so a run every two to three days fits.
 
 ## Docs
 
