@@ -2,26 +2,39 @@ package tracker_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
-// fakeSource serves items newest first in pages of pageSize and records every page it was asked for.
+const maxAge = 72 * time.Hour
+
+// fakeSource serves items newest first in pages of pageSize, records every page and since it was asked for, and fails with err.
 type fakeSource struct {
 	name     string
 	items    []tracker.SourceItem
 	pageSize int
 	pages    int
+	sinces   map[string][]time.Time
+	err      error
 }
 
 func (f *fakeSource) Name() string { return f.name }
 
-func (f *fakeSource) Page(_ context.Context, cursor string) ([]tracker.SourceItem, string, error) {
+func (f *fakeSource) Page(_ context.Context, cursor string, since time.Time) ([]tracker.SourceItem, string, error) {
 	f.pages++
+	if f.sinces == nil {
+		f.sinces = map[string][]time.Time{}
+	}
+	f.sinces[cursor] = append(f.sinces[cursor], since)
+	if f.err != nil {
+		return nil, "", f.err
+	}
 	start := 0
 	if cursor != "" {
 		start, _ = strconv.Atoi(cursor)
@@ -53,7 +66,7 @@ func newest(t *testing.T, from, to int) []tracker.SourceItem {
 
 func (h *harness) curate(t *testing.T, src tracker.Source, limit int) tracker.CurationReport {
 	t.Helper()
-	report, err := h.tracker.Curate(context.Background(), src, limit, nil)
+	report, err := h.tracker.Curate(context.Background(), src, limit, maxAge, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +160,84 @@ func TestOneNumberFromTwoSourcesIsOneInboxEntry(t *testing.T) {
 
 func TestCurateRefusesANonPositiveLimit(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0, nil); err == nil {
+	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0, maxAge, nil); err == nil {
 		t.Error("Curate with limit 0 succeeded, want error")
+	}
+}
+
+func TestCurationLeavesPostsOlderThanMaxAgeUnreadAndUnseen(t *testing.T) {
+	h := newHarness(t, at(10, 9, 0), testPolicy())
+	var read []string
+	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		read = append(read, p.Text)
+		return tracker.Classification{Kind: tracker.KindOffer}
+	}}
+	dated := func(id, text string, postedAt time.Time) tracker.SourceItem {
+		item := textItem(id, text)
+		item.Post.PostedAt = postedAt
+		return item
+	}
+	src := &fakeSource{name: "fb", pageSize: 10, items: []tracker.SourceItem{
+		dated("fresh", "fresh kost wa 081111111111", h.clock.now.Add(-time.Hour)),
+		textItem("undated", "undated kost wa 082222222222"),
+		dated("old", "old kost wa 083333333333", h.clock.now.Add(-73*time.Hour)),
+	}}
+
+	report, err := h.tracker.Curate(context.Background(), src, 10, maxAge, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(read, []string{"fresh kost wa 081111111111", "undated kost wa 082222222222"}) || report.Old != 1 || report.New != 2 {
+		t.Errorf("read %q with report %+v; want the fresh and undated posts read and 1 old", read, report)
+	}
+
+	read = nil
+	if _, err := h.tracker.Curate(context.Background(), src, 10, 30*24*time.Hour, c); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(read, []string{"old kost wa 083333333333"}) {
+		t.Errorf("with a longer max age, read %q; want the old post, which was never marked seen", read)
+	}
+}
+
+func TestEachPageAsksOnlyForPostsSinceItsLastFetchWithinMaxAge(t *testing.T) {
+	h := newHarness(t, at(10, 9, 0), testPolicy())
+	src := &fakeSource{name: "fb", pageSize: 2, items: newest(t, 4, 1)}
+	start := h.clock.now
+
+	h.curate(t, src, 10)
+	h.clock.now = start.Add(time.Hour)
+	h.curate(t, src, 10)
+	h.clock.now = start.Add(5 * 24 * time.Hour)
+	h.curate(t, src, 10)
+
+	for _, cursor := range []string{"", "2"} {
+		want := []time.Time{start.Add(-maxAge), start.Add(-time.Hour), h.clock.now.Add(-maxAge)}
+		if got := src.sinces[cursor]; !slices.EqualFunc(got, want, time.Time.Equal) {
+			t.Errorf("page %q asked since %v, want max age, then an hour before the last fetch, then max age again after 5 days", cursor, got)
+		}
+	}
+}
+
+func TestALastFetchStaysWhenThePageWasCutShortOrFailed(t *testing.T) {
+	h := newHarness(t, at(10, 9, 0), testPolicy())
+	start := h.clock.now
+	cut := &fakeSource{name: "fb", pageSize: 3, items: newest(t, 3, 1)}
+	h.curate(t, cut, 2)
+	h.clock.now = start.Add(time.Hour)
+	if report := h.curate(t, cut, 2); report.New != 1 {
+		t.Errorf("second curation took %d new, want the 1 post the limit cut off", report.New)
+	}
+	if got := cut.sinces[""]; len(got) != 2 || !got[1].Equal(start.Add(time.Hour-maxAge)) {
+		t.Errorf("after a cut page, asked since %v; want max age, not the last fetch", got)
+	}
+
+	failing := &fakeSource{name: "threads", pageSize: 3, items: newest(t, 13, 11), err: errors.New("apify down")}
+	h.tracker.Curate(context.Background(), failing, 10, maxAge, nil)
+	failing.err = nil
+	h.clock.now = start.Add(2 * time.Hour)
+	h.curate(t, failing, 10)
+	if got := failing.sinces[""]; len(got) != 2 || !got[1].Equal(h.clock.now.Add(-maxAge)) {
+		t.Errorf("after a failed fetch, asked since %v; want max age, not the failed fetch", got)
 	}
 }

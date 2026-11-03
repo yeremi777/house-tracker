@@ -20,6 +20,7 @@
     "budget": 1300000
   },
   "curation": {
+    "max_age": "72h",
     "limits": {
       "facebook": 30,
       "threads": 30,

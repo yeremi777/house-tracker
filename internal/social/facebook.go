@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +31,11 @@ func NewFacebook(baseURL, token string, groups []string, postsPerGroup int) (*Fa
 	if slices.ContainsFunc(groups, func(g string) bool { return strings.TrimSpace(g) == "" }) {
 		return nil, errors.New("facebook group urls must not be empty")
 	}
+	for i, g := range groups {
+		if slices.Contains(groups[i+1:], g) {
+			return nil, fmt.Errorf("facebook group %s is listed twice", g)
+		}
+	}
 	a, err := newActor(baseURL, token, "apify~facebook-groups-scraper")
 	if err != nil {
 		return nil, err
@@ -49,48 +53,63 @@ type groupPost struct {
 	Error string `json:"error"`
 }
 
-// Page runs the actor for the group at cursor and returns its newest posts first.
-func (f *Facebook) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
-	index := 0
-	if cursor != "" {
-		var err error
-		if index, err = strconv.Atoi(cursor); err != nil || index < 0 || index >= len(f.groups) {
-			return nil, "", fmt.Errorf("facebook cursor %q is not one this source made", cursor)
-		}
+// Page runs the actor for the group named by cursor, asking only for posts newer than since, and returns its newest posts first;
+// the first page holds no posts and names the first group, so every group's page is its url.
+func (f *Facebook) Page(ctx context.Context, cursor string, since time.Time) ([]tracker.SourceItem, string, error) {
+	if cursor == "" {
+		return nil, f.groups[0], nil
+	}
+	index := slices.Index(f.groups, cursor)
+	if index < 0 {
+		return nil, "", fmt.Errorf("facebook cursor %q is not one of the configured groups", cursor)
 	}
 	group := f.groups[index]
-	posts, err := f.run(ctx, group)
+	posts, err := f.run(ctx, group, since)
 	if err != nil {
 		return nil, "", err
 	}
 	slices.SortStableFunc(posts, func(a, b groupPost) int { return postedAt(b).Compare(postedAt(a)) })
-	var items []tracker.SourceItem
+	var (
+		items    []tracker.SourceItem
+		problems []string
+	)
 	for _, p := range posts {
 		if p.Error != "" || p.ID == "" {
-			log.Printf("facebook group %s: skipped an item: %s", group, cmp.Or(p.Error, "no post id"))
+			problems = append(problems, cmp.Or(p.Error, "no post id"))
 			continue
 		}
-		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL}})
+		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL, PostedAt: postedAt(p)}})
+	}
+	if len(items) == 0 && len(problems) > 0 {
+		return nil, "", fmt.Errorf("facebook group %s returned no posts: %s", group, strings.Join(problems, "; "))
+	}
+	for _, problem := range problems {
+		log.Printf("facebook group %s: skipped an item: %s", group, problem)
 	}
 	next := ""
 	if index+1 < len(f.groups) {
-		next = strconv.Itoa(index + 1)
+		next = f.groups[index+1]
 	}
 	return items, next, nil
 }
 
-// postedAt reads the post time; an unreadable time sorts last.
+// postedAt reads the post time; an unreadable time is zero and sorts last.
 func postedAt(p groupPost) time.Time {
 	t, _ := time.Parse(time.RFC3339, p.Time)
 	return t
 }
 
-func (f *Facebook) run(ctx context.Context, group string) ([]groupPost, error) {
-	posts, err := runActor[groupPost](ctx, f.actor, map[string]any{
+func (f *Facebook) run(ctx context.Context, group string, since time.Time) ([]groupPost, error) {
+	input := map[string]any{
 		"startUrls":    []map[string]string{{"url": group}},
 		"resultsLimit": f.postsPerGroup,
 		"viewOption":   "CHRONOLOGICAL",
-	})
+	}
+	if !since.IsZero() {
+		// The actor reads a partial ISO timestamp as UTC.
+		input["onlyPostsNewerThan"] = since.UTC().Format("2006-01-02T15:04:05")
+	}
+	posts, err := runActor[groupPost](ctx, f.actor, input)
 	if err != nil {
 		return nil, fmt.Errorf("facebook group %s: %w", group, err)
 	}

@@ -47,6 +47,9 @@ func TestLoadConfigRefusesBadInput(t *testing.T) {
 		"bad duration":     `{"database": "t.db", "send": {"gap_min": "a minute"}}`,
 		"numeric duration": `{"database": "t.db", "send": {"gap_min": 60}}`,
 		"no database":      `{"send": {}}`,
+		"no max age":       `{"database": "t.db"}`,
+		"zero max age":     `{"database": "t.db", "curation": {"max_age": "0s"}}`,
+		"negative max age": `{"database": "t.db", "curation": {"max_age": "-1h"}}`,
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -58,6 +61,16 @@ func TestLoadConfigRefusesBadInput(t *testing.T) {
 	}
 	if _, err := loadConfig(filepath.Join(t.TempDir(), "missing.json")); err == nil || !strings.Contains(err.Error(), "missing.json") {
 		t.Errorf("missing file: error = %v, want one naming the file", err)
+	}
+}
+
+func TestShippedConfigCuratesPostsUpToThreeDaysOld(t *testing.T) {
+	cfg, err := loadConfig("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Duration(cfg.Curation.MaxAge); got != 72*time.Hour {
+		t.Errorf("curation max age = %v, want 72h", got)
 	}
 }
 

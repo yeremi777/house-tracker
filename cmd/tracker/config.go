@@ -37,6 +37,7 @@ type config struct {
 	} `json:"dashboard"`
 	Curation struct {
 		Limits map[string]int `json:"limits"`
+		MaxAge duration       `json:"max_age"`
 	} `json:"curation"`
 	Facebook struct {
 		Groups        []string `json:"groups"`
@@ -109,6 +110,9 @@ func loadConfig(path string) (config, error) {
 	}
 	if c.Database == "" {
 		return config{}, errors.New(path + ": database is required")
+	}
+	if c.Curation.MaxAge <= 0 {
+		return config{}, errors.New(path + `: curation.max_age must be a positive duration such as "72h"`)
 	}
 	return c, nil
 }

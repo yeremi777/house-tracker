@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -20,10 +21,11 @@ type SourceItem struct {
 	Post    *Post
 }
 
-// Post is a free-text social media post.
+// Post is a free-text social media post; a zero PostedAt means the Source gave no readable date.
 type Post struct {
-	Text string
-	URL  string
+	Text     string
+	URL      string
+	PostedAt time.Time
 }
 
 type Kind string
@@ -57,8 +59,8 @@ type Classifier interface {
 // Source pages through its items, newest first where it has an order.
 type Source interface {
 	Name() string
-	// Page returns the items at cursor and the next cursor; "" is the first page and the end.
-	Page(ctx context.Context, cursor string) (items []SourceItem, next string, err error)
+	// Page returns the items at cursor, newer than since where the Source can filter, and the next cursor; "" is the first page and the end.
+	Page(ctx context.Context, cursor string, since time.Time) (items []SourceItem, next string, err error)
 }
 
 // CurationReport counts what one Curation of one Source did.
@@ -69,6 +71,7 @@ type CurationReport struct {
 	Listings      int
 	LinkOnly      int
 	Duplicates    int
+	Old           int
 	Unclassified  int
 	ClassifyError error
 }
@@ -84,8 +87,18 @@ type pendingPost struct {
 	copies      []string
 }
 
-// Curate reads up to limit unseen items from src, fetching at most five times limit.
-func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
+// fetchOverlap asks again for the hour before a page's last fetch, because Facebook can show a post later than the time it carries.
+const fetchOverlap = time.Hour
+
+// pageFetch is when a page was fetched, kept as the page's last fetch once all its items were taken.
+type pageFetch struct {
+	cursor string
+	at     time.Time
+}
+
+// Curate reads up to limit unseen items no older than maxAge from src, fetching at most five times limit
+// and asking each page only for items since its last fetch.
+func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time.Duration, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {
 		return report, fmt.Errorf("curation limit for %s must be at least 1", report.Source)
@@ -97,14 +110,27 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 		return err
 	}
 	ceiling := 5 * limit
+	oldest := t.clock.Now().Add(-maxAge)
+	var whole []pageFetch
 	cursor := ""
 	for report.New < limit && report.Fetched < ceiling {
-		items, next, err := src.Page(ctx, cursor)
+		since, err := t.lastFetch(ctx, report.Source, cursor)
+		if err != nil {
+			return report, errors.Join(err, flush())
+		}
+		since = since.Add(-fetchOverlap)
+		if since.Before(oldest) {
+			since = oldest
+		}
+		fetchedAt := t.clock.Now()
+		items, next, err := src.Page(ctx, cursor, since)
 		if err != nil {
 			return report, errors.Join(fmt.Errorf("curate %s: %w", report.Source, err), flush())
 		}
+		cut := false
 		for _, item := range items {
 			if report.New == limit || report.Fetched == ceiling {
+				cut = true
 				break
 			}
 			report.Fetched++
@@ -116,6 +142,10 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 				return report, errors.Join(err, flush())
 			}
 			if seen || slices.ContainsFunc(batch, func(p pendingPost) bool { return p.id == item.ID || slices.Contains(p.copies, item.ID) }) {
+				continue
+			}
+			if item.Post != nil && !item.Post.PostedAt.IsZero() && item.Post.PostedAt.Before(oldest) {
+				report.Old++
 				continue
 			}
 			if item.Post != nil && strings.TrimSpace(item.Post.Text) != "" {
@@ -151,12 +181,42 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 				return report, errors.Join(err, flush())
 			}
 		}
+		if !cut {
+			whole = append(whole, pageFetch{cursor: cursor, at: fetchedAt})
+		}
 		if next == "" {
 			break
 		}
 		cursor = next
 	}
-	return report, flush()
+	if err := flush(); err != nil {
+		return report, err
+	}
+	return report, t.recordFetches(ctx, report.Source, whole)
+}
+
+// lastFetch is when the page at cursor was last fetched whole, or the zero time.
+func (t *Tracker) lastFetch(ctx context.Context, source, cursor string) (time.Time, error) {
+	var ms int64
+	err := t.db.QueryRowContext(ctx, `SELECT fetched_at FROM source_fetch WHERE source = ? AND cursor = ?`, source, cursor).Scan(&ms)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("look up the last fetch of %s page %q: %w", source, cursor, err)
+	}
+	return time.UnixMilli(ms), nil
+}
+
+func (t *Tracker) recordFetches(ctx context.Context, source string, fetches []pageFetch) error {
+	for _, f := range fetches {
+		if _, err := t.db.ExecContext(ctx,
+			`INSERT INTO source_fetch (source, cursor, fetched_at) VALUES (?, ?, ?) ON CONFLICT (source, cursor) DO UPDATE SET fetched_at = excluded.fetched_at`,
+			source, f.cursor, f.at.UnixMilli()); err != nil {
+			return fmt.Errorf("record the fetch of %s page %q: %w", source, f.cursor, err)
+		}
+	}
+	return nil
 }
 
 // classifyAndRecord classifies a batch; a missing or failing classifier leaves it unclassified.
@@ -424,7 +484,9 @@ func (t *Tracker) ReadUnclassified(ctx context.Context, classifier Classifier) (
 
 func (t *Tracker) unclassified(ctx context.Context) ([]unreadListing, error) {
 	rows, err := t.db.QueryContext(ctx,
-		`SELECT id, source, external_id, url, note FROM listing WHERE done_at IS NULL AND note LIKE ? ORDER BY id`,
+		`SELECT id, source, external_id, url, note FROM listing
+		WHERE done_at IS NULL AND note LIKE ? AND (phone IS NULL OR phone NOT IN (SELECT phone FROM skipped_number))
+		ORDER BY id`,
 		unclassifiedMark+"%")
 	if err != nil {
 		return nil, fmt.Errorf("read unclassified listings: %w", err)

@@ -66,7 +66,8 @@ type ContactSummary struct {
 	WaitingOnYou bool
 }
 
-// AddListing records a Listing; a number you already chat with becomes a Contact reached by you at once, any other waits in the Inbox.
+// AddListing records a Listing added by hand; a number you already chat with becomes a Contact reached by you at once,
+// any other waits in the Inbox, a Skipped number included.
 func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -75,6 +76,9 @@ func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
 	defer tx.Rollback()
 	if err := insertListing(ctx, tx, l, "", t.clock.Now()); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM skipped_number WHERE phone = ?`, l.Phone.e164); err != nil {
+		return fmt.Errorf("undo the skip of %s: %w", l.Phone, err)
 	}
 	var chatted bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?)`, l.Phone.e164).Scan(&chatted); err != nil {
@@ -167,6 +171,7 @@ func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 		SELECT `+listingColumns+`
 		FROM listing
 		WHERE phone IS NOT NULL AND phone NOT IN (SELECT phone FROM contact) AND phone NOT IN (SELECT phone FROM known_chat)
+			AND phone NOT IN (SELECT phone FROM skipped_number)
 		ORDER BY phone, price IS NULL, price, discovered_at DESC, id`)
 	if err != nil {
 		return Inbox{}, fmt.Errorf("read inbox: %w", err)
@@ -297,7 +302,7 @@ func (t *Tracker) Changes() (changes <-chan Phone, stop func()) {
 
 // linkOnlyInBudget lists the open Link-only Listings at or under budget, then the unpriced ones.
 func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]Listing, error) {
-	rows, err := t.db.QueryContext(ctx, `
+	listings, err := t.listings(ctx, `
 		SELECT `+listingColumns+`
 		FROM listing
 		WHERE phone IS NULL AND done_at IS NULL AND (price IS NULL OR price <= ?)
@@ -305,16 +310,7 @@ func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]Listing
 	if err != nil {
 		return nil, fmt.Errorf("read link-only listings: %w", err)
 	}
-	defer rows.Close()
-	var listings []Listing
-	for rows.Next() {
-		l, err := scanListing(rows)
-		if err != nil {
-			return nil, err
-		}
-		listings = append(listings, l)
-	}
-	return listings, rows.Err()
+	return listings, nil
 }
 
 // MarkDone takes a Link-only Listing out of the Inbox once the operator has followed it up.

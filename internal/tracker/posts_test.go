@@ -40,7 +40,7 @@ func textItem(id, text string) tracker.SourceItem {
 
 func (h *harness) curateWith(t *testing.T, items []tracker.SourceItem, c tracker.Classifier) tracker.CurationReport {
 	t.Helper()
-	report, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", items: items, pageSize: 50}, 50, c)
+	report, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", items: items, pageSize: 50}, 50, maxAge, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,11 +366,11 @@ func TestACrossPostedCopyIsSkippedBeforeTheClassifier(t *testing.T) {
 	original := "Kost Putri TEBET 1,2jt!! 🔥 WA 0812-1111-2222 https://wa.me/6281211112222"
 	copied := "kost putri tebet   1,2jt   wa 0812 1111 2222"
 
-	first, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: []tracker.SourceItem{textItem("g1", original), textItem("g2", copied)}, pageSize: 5}, 10, c)
+	first, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: []tracker.SourceItem{textItem("g1", original), textItem("g2", copied)}, pageSize: 5}, 10, maxAge, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	later, err := h.tracker.Curate(context.Background(), &fakeSource{name: "threads", items: []tracker.SourceItem{textItem("t1", copied)}, pageSize: 5}, 10, c)
+	later, err := h.tracker.Curate(context.Background(), &fakeSource{name: "threads", items: []tracker.SourceItem{textItem("t1", copied)}, pageSize: 5}, 10, maxAge, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestACrossPostedCopyIsSkippedBeforeTheClassifier(t *testing.T) {
 	if len(in.UnknownPrice) != 1 || len(in.UnknownPrice[0].Listings) != 1 {
 		t.Errorf("inbox = %+v, want one Listing", in)
 	}
-	again, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: []tracker.SourceItem{textItem("g2", copied)}, pageSize: 5}, 10, c)
+	again, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: []tracker.SourceItem{textItem("g2", copied)}, pageSize: 5}, 10, maxAge, c)
 	if err != nil || again.New+again.Duplicates != 0 {
 		t.Errorf("rerun = %+v, %v; want the copy remembered as seen", again, err)
 	}
@@ -431,7 +431,7 @@ func TestCopiesDoNotUseUpTheLimit(t *testing.T) {
 		textItem("c", "kost dua WA 0813 3333 4444"),
 	}
 
-	report, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: items, pageSize: 5}, 2, c)
+	report, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: items, pageSize: 5}, 2, maxAge, c)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/social"
 )
@@ -22,7 +23,7 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, next, err := th.Page(context.Background(), "")
+	items, next, err := th.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 	if len(items) != 2 || items[0].ID != "402" || items[1].ID != "401" || next != "" {
 		t.Fatalf("items = %+v, next = %q; want 402 then 401 and no next page", items, next)
 	}
-	if p := items[0].Post; p == nil || p.Text != "masih ada 1 kamar kost lenteng agung" || p.URL != "https://threads.com/t/newer" {
+	if p := items[0].Post; p == nil || p.Text != "masih ada 1 kamar kost lenteng agung" || p.URL != "https://threads.com/t/newer" || !p.PostedAt.Equal(time.Unix(1793680269, 0)) {
 		t.Errorf("first item = %+v", items[0])
 	}
 	if th.Name() != "threads" {
@@ -53,11 +54,11 @@ func TestThreadsPageRunsOneKeywordPerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, next, err := th.Page(context.Background(), "")
+	_, next, err := th.Page(context.Background(), "", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, last, err := th.Page(context.Background(), next)
+	second, last, err := th.Page(context.Background(), next, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestThreadsPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = th.Page(context.Background(), "")
+	_, _, err = th.Page(context.Background(), "", time.Time{})
 
 	if err == nil || !strings.Contains(err.Error(), "402") || !strings.Contains(err.Error(), "kost jakarta selatan") || strings.Contains(err.Error(), "apify_api_secret") {
 		t.Errorf("error = %v, want the 402 naming the keyword, without the token", err)
