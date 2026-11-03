@@ -28,7 +28,7 @@ import (
 const usage = `usage:
   tracker [-config config.json] pair <your number>               link your WhatsApp as a device
   tracker [-config config.json] send <number> <kost|kontrakan>    queue an Opener
-  tracker [-config config.json] run [--limit facebook=30,...]     curate listings, send queued Openers, watch replies
+  tracker [-config config.json] run                              send queued Openers, watch replies, curate on demand
 
 run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, SCRAPER_TOKEN with LLM_API_KEY for the facebook and
 threads sources, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
@@ -116,13 +116,7 @@ func send(ctx context.Context, tr *tracker.Tracker, number, houseType string) er
 }
 
 func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args []string) error {
-	flags := flag.NewFlagSet("run", flag.ContinueOnError)
-	limitFlag := flags.String("limit", "", "new posts per source, such as facebook=10,threads=10 (default from config)")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	limits, err := parseLimits(*limitFlag, cfg.Curation.Limits)
-	if err != nil {
+	if err := flag.NewFlagSet("run", flag.ContinueOnError).Parse(args); err != nil {
 		return err
 	}
 	sources, classifier, err := curationSources(cfg)
@@ -134,7 +128,13 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	if err != nil {
 		return err
 	}
-	pages, err := dashboard.New(tr, cfg.Dashboard.Budget)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	curator, err := tracker.NewCurator(ctx, tr, sources, cfg.Curation.Limits, time.Duration(cfg.Curation.MaxAge), classifier, bot)
+	if err != nil {
+		return err
+	}
+	pages, err := dashboard.New(tr, cfg.Dashboard.Budget, curator)
 	if err != nil {
 		return err
 	}
@@ -158,9 +158,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 		log.Printf("dashboard on %s: %s", link.Where, link.URL)
 		links = append(links, link)
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	answers, err := commands.New(tr, cfg.Dashboard.Budget, links)
+	answers, err := commands.New(tr, cfg.Dashboard.Budget, links, curator)
 	if err != nil {
 		return err
 	}
@@ -169,8 +167,6 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 		menu = append(menu, telegram.Command{Name: m.Command, Description: m.Description})
 	}
 	go bot.Listen(ctx, menu, answers.Answer)
-	readUnclassified(ctx, tr, classifier)
-	curate(ctx, tr, sources, limits, time.Duration(cfg.Curation.MaxAge), classifier)
 	if tracked, err := tr.TrackKnownLandlords(ctx); err != nil {
 		log.Printf("track existing chats with a listing: %v", err)
 	} else if tracked > 0 {
@@ -197,44 +193,36 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	return err
 }
 
-// curationSources builds the enabled Sources in curation order and the post classifier.
-func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
-	var sources []tracker.Source
+// curationSources builds every Source in curation order, each runnable or with what it lacks, and the post classifier.
+func curationSources(cfg config) ([]tracker.CuratorSource, tracker.Classifier, error) {
 	classifier, err := postClassifier(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	token := os.Getenv("SCRAPER_TOKEN")
-	if socialOn("facebook", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
-		fb, err := social.NewFacebook("https://api.apify.com", token, cfg.Facebook.Groups, cfg.Facebook.PostsPerGroup)
-		if err != nil {
+	facebook := tracker.CuratorSource{Name: "facebook", Unavailable: socialUnavailable(len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier)}
+	if facebook.Unavailable == "" {
+		if facebook.Source, err = social.NewFacebook("https://api.apify.com", token, cfg.Facebook.Groups, cfg.Facebook.PostsPerGroup); err != nil {
 			return nil, nil, fmt.Errorf("facebook source: %w", err)
 		}
-		sources = append(sources, fb)
 	}
-	if socialOn("threads", len(cfg.Threads.Keywords) > 0, "threads.keywords", token, classifier) {
-		th, err := social.NewThreads("https://api.apify.com", token, cfg.Threads.Keywords, cfg.Threads.PostsPerKeyword)
-		if err != nil {
+	threads := tracker.CuratorSource{Name: "threads", Unavailable: socialUnavailable(len(cfg.Threads.Keywords) > 0, "threads.keywords", token, classifier)}
+	if threads.Unavailable == "" {
+		if threads.Source, err = social.NewThreads("https://api.apify.com", token, cfg.Threads.Keywords, cfg.Threads.PostsPerKeyword); err != nil {
 			return nil, nil, fmt.Errorf("threads source: %w", err)
 		}
-		sources = append(sources, th)
 	}
-	mapsSrc, err := mapsSource(cfg)
-	if err != nil {
-		return nil, nil, err
+	maps := tracker.CuratorSource{Name: "maps", Unavailable: "GOOGLE_PLACES_API_KEY is not set"}
+	if key := os.Getenv("GOOGLE_PLACES_API_KEY"); key != "" {
+		maps.Unavailable = ""
+		if maps.Source, err = mapsSource(cfg, key); err != nil {
+			return nil, nil, err
+		}
 	}
-	if mapsSrc != nil {
-		sources = append(sources, mapsSrc)
-	}
-	return sources, classifier, nil
+	return []tracker.CuratorSource{facebook, threads, maps}, classifier, nil
 }
 
-func mapsSource(cfg config) (*places.Source, error) {
-	key := os.Getenv("GOOGLE_PLACES_API_KEY")
-	if key == "" {
-		log.Print("maps source off: GOOGLE_PLACES_API_KEY is not set")
-		return nil, nil
-	}
+func mapsSource(cfg config, key string) (*places.Source, error) {
 	var queries []places.Query
 	for _, raw := range cfg.Maps.HouseTypes {
 		houseType, err := tracker.ParseHouseType(raw)
@@ -265,50 +253,17 @@ func postClassifier(cfg config) (tracker.Classifier, error) {
 	return c, nil
 }
 
-// socialOn reports whether a social Source can run and logs why when it cannot.
-func socialOn(name string, configured bool, setting, token string, classifier tracker.Classifier) bool {
+// socialUnavailable names what a social Source lacks to run, or "" when it can run.
+func socialUnavailable(configured bool, setting, token string, classifier tracker.Classifier) string {
 	switch {
 	case !configured:
-		log.Printf("%s source off: no %s in the config", name, setting)
+		return "no " + setting + " in the config"
 	case token == "":
-		log.Printf("%s source off: SCRAPER_TOKEN is not set", name)
+		return "SCRAPER_TOKEN is not set"
 	case classifier == nil:
-		log.Printf("%s source off: LLM_API_KEY is not set", name)
-	default:
-		return true
+		return "LLM_API_KEY is not set"
 	}
-	return false
-}
-
-// readUnclassified gives the classifier another try at the Listings an earlier run could not read.
-func readUnclassified(ctx context.Context, tr *tracker.Tracker, classifier tracker.Classifier) {
-	report, err := tr.ReadUnclassified(ctx, classifier)
-	if report.Read > 0 {
-		log.Printf("unclassified listings read again: %d read, %d kept, %d dropped", report.Read, report.Kept, report.Dropped)
-	}
-	if err != nil {
-		log.Printf("reading unclassified listings stopped; the rest wait for the next run: %v", err)
-	}
-}
-
-// curate runs one Curation per Source; a failing Source is logged and the others still run.
-func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, limits map[string]int, maxAge time.Duration, classifier tracker.Classifier) {
-	for _, src := range sources {
-		limit := limits[src.Name()]
-		if limit < 1 {
-			log.Printf("curation %s skipped: no limit configured", src.Name())
-			continue
-		}
-		report, err := tr.Curate(ctx, src, limit, maxAge, classifier)
-		log.Printf("curation %s: %d fetched, %d new, %d listings, %d link-only, %d unclassified, %d duplicates, %d older than %s",
-			report.Source, report.Fetched, report.New, report.Listings, report.LinkOnly, report.Unclassified, report.Duplicates, report.Old, maxAge)
-		if report.ClassifyError != nil {
-			log.Printf("curation %s: classifier failed, so its posts are unclassified in the inbox: %v", src.Name(), report.ClassifyError)
-		}
-		if err != nil {
-			log.Printf("curation %s stopped early: %v", src.Name(), err)
-		}
-	}
+	return ""
 }
 
 func sendLoop(ctx context.Context, r *tracker.Runner, poll time.Duration) {

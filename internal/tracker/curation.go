@@ -125,7 +125,7 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time
 		fetchedAt := t.clock.Now()
 		items, next, err := src.Page(ctx, cursor, since)
 		if err != nil {
-			return report, errors.Join(fmt.Errorf("curate %s: %w", report.Source, err), flush())
+			return report, errors.Join(err, flush())
 		}
 		cut := false
 		for _, item := range items {

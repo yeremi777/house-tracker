@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS listing (
 
 CREATE INDEX IF NOT EXISTS listing_by_phone ON listing (phone, discovered_at);
 
+CREATE TABLE IF NOT EXISTS source_switch (
+    source      TEXT PRIMARY KEY,
+    switched_on INTEGER NOT NULL CHECK (switched_on IN (0, 1))
+);
+
 CREATE TABLE IF NOT EXISTS source_fetch (
     source     TEXT NOT NULL,
     cursor     TEXT NOT NULL,

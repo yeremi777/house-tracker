@@ -4,14 +4,14 @@
 House Tracker is a single-operator service that runs on the operator's laptop. It curates kost and kontrakan Listings in Jakarta from social media and maps. It sends each approved Contact one Opener from the operator's own WhatsApp number. It alerts the operator on Telegram while any Contact is Waiting on you.
 
 ## Modules
-- **tracker**: owns Contacts, Listings, Link-only Listings, the Inbox, Checked, the Queue, Curation, and every rule about Openers, reminders, and alerts. It is the only module that writes the tracker's tables.
+- **tracker**: owns Contacts, Listings, Link-only Listings, the Inbox, Checked, the Queue, Curation with its Source switches, and every rule about Openers, reminders, and alerts. It is the only module that writes the tracker's tables.
 - **whatsapp**: the operator's account as a linked device; turns WhatsApp events into Messages and known chats.
 - **social**: Facebook groups and Threads keyword searches as Sources of posts.
 - **places**: Google Maps as a Source of Listings.
 - **llm**: reads posts into Classifications through an OpenAI-compatible endpoint.
 - **telegram**: delivers alerts to the operator's chat and reads commands from it.
-- **commands**: answers the operator's chat commands from tracker state.
-- **dashboard**: the web page over the Inbox, Checked, the Queue, and conversations.
+- **commands**: answers the operator's chat commands from tracker state, including the Source switches and Curate now.
+- **dashboard**: the web page over the Inbox, Checked, Curation, the Queue, and conversations.
 - **cmd/tracker**: settings, credentials, and wiring.
 
 ## Seams
@@ -25,6 +25,7 @@ House Tracker is a single-operator service that runs on the operator's laptop. I
 - A number becomes a Contact only through the operator: by approval, or by a message with a number that has a Listing. A chat with any other number is never tracked.
 - An Opener goes only to a Contact the operator approved, inside the send window, under the daily cap and the gap.
 - The tracker sends nothing but the Opener and never marks a message as read.
+- A Curation runs only when the operator starts one, one at a time, over the Sources switched on; starting the tracker fetches nothing.
 - A Source item is read once, keyed by its Source and its Source's own id; a post older than the max age is never read and never marked seen.
 - A page's last fetch moves only when every item on it was taken or already seen, so a cut or failed fetch loses no post.
 - A Skipped number stays out of the Inbox until the operator undoes the skip or adds a Listing for it by hand.

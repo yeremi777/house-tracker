@@ -64,7 +64,7 @@ func setup(t *testing.T) (*tracker.Tracker, *tracker.Runner, *commands.Commands)
 	c, err := commands.New(tr, 1_300_000, []commands.DashboardLink{
 		{Where: "the local machine", URL: "http://127.0.0.1:8080"},
 		{Where: "other devices over the VPN", URL: "http://10.10.0.39:8080"},
-	})
+	}, curator(t, tr, quiet{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,93 @@ func TestMenuListsEveryCommand(t *testing.T) {
 	for _, m := range c.Menu() {
 		names = append(names, m.Command)
 	}
-	if strings.Join(names, ",") != "waiting,chats,inbox,dashboard,help" {
+	if strings.Join(names, ",") != "waiting,chats,inbox,curation,curate,dashboard,help" {
 		t.Errorf("menu = %v", names)
+	}
+}
+
+type facebook struct{ item }
+
+func (facebook) Name() string { return "facebook" }
+
+// curator offers facebook from one listing post, and maps without its key.
+func curator(t *testing.T, tr *tracker.Tracker, n tracker.Notifier) *tracker.Curator {
+	t.Helper()
+	fb := facebook{item{items: []tracker.SourceItem{{ID: "a", Listing: &tracker.Listing{Phone: mustPhone(t, "081211112222"), HouseType: tracker.Kost}}}}}
+	cur, err := tracker.NewCurator(context.Background(), tr, []tracker.CuratorSource{
+		{Name: "facebook", Source: fb},
+		{Name: "maps", Unavailable: "GOOGLE_PLACES_API_KEY is not set"},
+	}, map[string]int{"facebook": 10}, 72*time.Hour, nil, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cur
+}
+
+func mustPhone(t *testing.T, raw string) tracker.Phone {
+	t.Helper()
+	p, err := tracker.ParsePhone(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+type told chan string
+
+func (c told) Notify(_ context.Context, text string) error {
+	c <- text
+	return nil
+}
+
+func TestCurationShowsAndChangesTheSourceSwitches(t *testing.T) {
+	_, _, c := setup(t)
+	want := "Curation sources\n• facebook: off\n• maps: unavailable (GOOGLE_PLACES_API_KEY is not set)\nNo curation since the tracker started. Send /curate to run one."
+	if got := answer(t, c, "/curation"); got != want {
+		t.Errorf("/curation = %q, want %q", got, want)
+	}
+	if got := answer(t, c, "/curation facebook on"); got != "facebook is on. Send /curate to run a curation." {
+		t.Errorf("/curation facebook on = %q", got)
+	}
+	if got := answer(t, c, "/curation"); !strings.Contains(got, "• facebook: on") {
+		t.Errorf("/curation after switching on = %q", got)
+	}
+	usage := "Use /curation <source> on|off, such as /curation facebook on."
+	for bad, want := range map[string]string{
+		"/curation maps on":        "maps cannot switch on: GOOGLE_PLACES_API_KEY is not set",
+		"/curation mamikos on":     usage,
+		"/curation facebook maybe": usage,
+	} {
+		if got := answer(t, c, bad); got != want {
+			t.Errorf("%s = %q, want %q", bad, got, want)
+		}
+	}
+}
+
+func TestCurateStartsACurationAndRefusesWhenEverySourceIsOff(t *testing.T) {
+	tr, _, _ := setup(t)
+	tell := make(told, 2)
+	c, err := commands.New(tr, 1_300_000, []commands.DashboardLink{{Where: "the local machine", URL: "http://127.0.0.1:8080"}}, curator(t, tr, tell))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := answer(t, c, "/curate"); got != "Every source is off. Turn one on with /curation facebook on, then send /curate." {
+		t.Errorf("/curate with every source off = %q", got)
+	}
+	answer(t, c, "/curation facebook on")
+	if got := answer(t, c, "/curate"); got != "Curation started for facebook. A summary follows when it ends." {
+		t.Errorf("/curate = %q", got)
+	}
+	select {
+	case done := <-tell:
+		if !strings.Contains(done, "• facebook: 1 fetched, 1 new, 1 listings") {
+			t.Errorf("summary = %q", done)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no summary within 5s")
+	}
+	if got := answer(t, c, "/curation"); !strings.Contains(got, "Curation done (started 09:00)\n• facebook: 1 fetched, 1 new, 1 listings") {
+		t.Errorf("/curation after a run = %q, want the last curation", got)
 	}
 }

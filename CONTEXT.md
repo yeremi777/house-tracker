@@ -29,8 +29,12 @@ One post or place fetched from a Source, remembered by its Source's own id so it
 _Avoid_: visited post, seen post, raw listing
 
 **Curation**:
-One pass over the Sources, newest first, that takes up to a set number of new Source items from each Source.
+One pass over the switched-on Sources, newest first, that takes up to a set number of new Source items from each; it runs only when the operator asks for it.
 _Avoid_: search, scrape, crawl
+
+**Source switch**:
+Whether a Source takes part in the next Curation; every Source starts switched off.
+_Avoid_: toggle, enabled flag, source setting
 
 **Budget**:
 The highest monthly rent in rupiah that a Listing may ask and still show in the Inbox.

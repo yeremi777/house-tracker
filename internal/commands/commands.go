@@ -26,6 +26,7 @@ type DashboardLink struct {
 // Commands answers the operator's chat commands from the tracker.
 type Commands struct {
 	tracker   *tracker.Tracker
+	curator   *tracker.Curator
 	budget    int64
 	dashboard []DashboardLink
 }
@@ -38,18 +39,23 @@ var menu = []MenuItem{
 	{"waiting", "Owners waiting for your reply"},
 	{"chats", "Latest contacts and their state"},
 	{"inbox", "Listings waiting for approval, with post links"},
+	{"curation", "Source switches and the last curation; /curation <source> on|off changes one"},
+	{"curate", "Run a curation of the switched-on sources"},
 	{"dashboard", "Dashboard links for the local machine and the VPN"},
 	{"help", "List the commands"},
 }
 
-func New(tr *tracker.Tracker, budget int64, dashboard []DashboardLink) (*Commands, error) {
+func New(tr *tracker.Tracker, budget int64, dashboard []DashboardLink, curator *tracker.Curator) (*Commands, error) {
 	if budget <= 0 {
 		return nil, errors.New("commands budget must be positive")
 	}
 	if len(dashboard) == 0 {
 		return nil, errors.New("commands need at least one dashboard link")
 	}
-	return &Commands{tracker: tr, budget: budget, dashboard: dashboard}, nil
+	if curator == nil {
+		return nil, errors.New("commands need the curator")
+	}
+	return &Commands{tracker: tr, curator: curator, budget: budget, dashboard: dashboard}, nil
 }
 
 // dashboardLinks lists each dashboard address on its own line with who can open it.
@@ -65,9 +71,13 @@ func (c *Commands) Menu() []MenuItem { return menu }
 
 // Answer replies to one message; anything that is not a known command gets the command list.
 func (c *Commands) Answer(ctx context.Context, text string) string {
-	var command string
+	var (
+		command string
+		args    []string
+	)
 	if fields := strings.Fields(text); len(fields) > 0 {
 		command, _, _ = strings.Cut(fields[0], "@")
+		args = fields[1:]
 	}
 	var (
 		reply string
@@ -80,6 +90,10 @@ func (c *Commands) Answer(ctx context.Context, text string) string {
 		reply, err = c.chats(ctx)
 	case "/inbox":
 		reply, err = c.inbox(ctx)
+	case "/curation":
+		reply, err = c.curation(ctx, args)
+	case "/curate":
+		reply = c.curate()
 	case "/dashboard":
 		reply = "Dashboard" + c.dashboardLinks()
 	default:
@@ -204,4 +218,63 @@ func rupiah(n int64) string {
 		b.WriteRune(ch)
 	}
 	return b.String()
+}
+
+const curationUsage = "Use /curation <source> on|off, such as /curation facebook on."
+
+// curation shows the Source switches and the last Curation, or changes one switch.
+func (c *Commands) curation(ctx context.Context, args []string) (string, error) {
+	if len(args) > 0 {
+		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
+			return curationUsage, nil
+		}
+		if err := c.curator.Switch(ctx, args[0], args[1] == "on"); err != nil {
+			if errors.Is(err, tracker.ErrUnknownSource) {
+				return curationUsage, nil
+			}
+			return err.Error(), nil
+		}
+		return fmt.Sprintf("%s is %s. Send /curate to run a curation.", args[0], args[1]), nil
+	}
+	states, err := c.curator.Sources(ctx)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("Curation sources")
+	for _, s := range states {
+		switch {
+		case s.Unavailable != "":
+			fmt.Fprintf(&b, "\n• %s: unavailable (%s)", s.Name, s.Unavailable)
+		case s.On:
+			fmt.Fprintf(&b, "\n• %s: on", s.Name)
+		default:
+			fmt.Fprintf(&b, "\n• %s: off", s.Name)
+		}
+	}
+	last, ok := c.curator.Last()
+	switch {
+	case !ok:
+		b.WriteString("\nNo curation since the tracker started. Send /curate to run one.")
+	case last.Running:
+		fmt.Fprintf(&b, "\nLast curation: started %s, still running", last.Started.In(wib).Format("15:04"))
+	default:
+		b.WriteString("\n\n" + last.Summary)
+	}
+	return b.String(), nil
+}
+
+// curate starts a Curation and names its Sources, or says why it cannot.
+func (c *Commands) curate() string {
+	started, err := c.curator.Start()
+	switch {
+	case errors.Is(err, tracker.ErrNoSourceOn):
+		return "Every source is off. Turn one on with /curation facebook on, then send /curate."
+	case errors.Is(err, tracker.ErrCurationRunning):
+		last, _ := c.curator.Last()
+		return "A curation is already running since " + last.Started.In(wib).Format("15:04") + "."
+	case err != nil:
+		return "The curation did not start: " + err.Error()
+	}
+	return "Curation started for " + strings.Join(started, ", ") + ". A summary follows when it ends."
 }

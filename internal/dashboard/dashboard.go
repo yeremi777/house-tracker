@@ -25,19 +25,24 @@ var wib = time.FixedZone("WIB", 7*60*60)
 
 type dashboard struct {
 	tracker *tracker.Tracker
+	curator *tracker.Curator
 	budget  int64
 	pages   *template.Template
 }
 
-// New serves the Inbox, Checked, manual listings, and live conversations at a default budget, refusing cross-site form posts.
-func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
+// New serves the Inbox, Checked, Curation, manual listings, and live conversations at a default budget, refusing cross-site form posts.
+func New(tr *tracker.Tracker, budget int64, curator *tracker.Curator) (http.Handler, error) {
 	if budget <= 0 {
 		return nil, errors.New("dashboard budget must be positive")
+	}
+	if curator == nil {
+		return nil, errors.New("the dashboard needs the curator")
 	}
 	pages, err := template.New("").Funcs(template.FuncMap{
 		"rupiah":   rupiah,
 		"price":    priceText,
 		"when":     func(t time.Time) string { return t.In(wib).Format("2 Jan 15:04") },
+		"clock":    func(t time.Time) string { return t.In(wib).Format("15:04") },
 		"waLink":   func(p tracker.Phone) string { return "https://wa.me/" + strings.TrimPrefix(p.String(), "+") },
 		"mapsLink": mapsLink,
 		"incoming": func(d tracker.Direction) bool { return d == tracker.Incoming },
@@ -45,7 +50,7 @@ func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &dashboard{tracker: tr, budget: budget, pages: pages}
+	d := &dashboard{tracker: tr, curator: curator, budget: budget, pages: pages}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", d.inbox)
 	mux.HandleFunc("POST /approve", func(w http.ResponseWriter, r *http.Request) { d.eachPhone(w, r, d.tracker.Approve) })
@@ -54,6 +59,9 @@ func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	mux.HandleFunc("GET /checked", d.checked)
 	mux.HandleFunc("POST /checked/undo", d.undo)
 	mux.HandleFunc("POST /checked/delete", d.deleteChecked)
+	mux.HandleFunc("GET /curation", d.curation)
+	mux.HandleFunc("POST /curation/switch", d.switchSource)
+	mux.HandleFunc("POST /curation/run", d.curateNow)
 	mux.HandleFunc("GET /listings/new", d.newListing)
 	mux.HandleFunc("POST /listings", d.addListing)
 	mux.HandleFunc("GET /conversations", d.conversations)
@@ -256,6 +264,60 @@ func (d *dashboard) deleteChecked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/checked", http.StatusSeeOther)
+}
+
+type curationPage struct {
+	Sources []tracker.SourceState
+	Last    tracker.CurationRun
+	HasLast bool
+	Errors  []string
+}
+
+func (d *dashboard) curation(w http.ResponseWriter, r *http.Request) {
+	sources, err := d.curator.Sources(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	last, ok := d.curator.Last()
+	var problems []string
+	if p := r.URL.Query().Get("problem"); p != "" {
+		problems = append(problems, p)
+	}
+	d.render(w, http.StatusOK, "curation", curationPage{Sources: sources, Last: last, HasLast: ok, Errors: problems})
+}
+
+// backToCuration redirects to the Curation page, with the problem when there was one, so a reload never posts again.
+func backToCuration(w http.ResponseWriter, r *http.Request, problem string) {
+	target := "/curation"
+	if problem != "" {
+		target += "?problem=" + url.QueryEscape(problem)
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (d *dashboard) switchSource(w http.ResponseWriter, r *http.Request) {
+	on, err := strconv.ParseBool(r.FormValue("on"))
+	if err == nil {
+		err = d.curator.Switch(r.Context(), r.FormValue("source"), on)
+	}
+	if err != nil {
+		backToCuration(w, r, err.Error())
+		return
+	}
+	backToCuration(w, r, "")
+}
+
+func (d *dashboard) curateNow(w http.ResponseWriter, r *http.Request) {
+	_, err := d.curator.Start()
+	switch {
+	case errors.Is(err, tracker.ErrNoSourceOn):
+		backToCuration(w, r, "Every source is off. Turn one on, then press Curate now.")
+	case err != nil:
+		backToCuration(w, r, err.Error())
+	default:
+		backToCuration(w, r, "")
+	}
 }
 
 type listingForm struct {
