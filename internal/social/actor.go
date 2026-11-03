@@ -26,12 +26,12 @@ func newActor(baseURL, token, id string) (actor, error) {
 	return actor{
 		endpoint: baseURL + "/v2/acts/" + id + "/run-sync-get-dataset-items",
 		token:    token,
-		// Apify ends a synchronous run after 300 seconds; the client waits a little longer for that answer.
+		// Apify ends a synchronous run after 300 seconds.
 		client: &http.Client{Timeout: 320 * time.Second},
 	}, nil
 }
 
-// runActor sends input to a and decodes the dataset items; errors never carry the token.
+// runActor sends input to a and decodes its items; errors never carry the token.
 func runActor[T any](ctx context.Context, a actor, input map[string]any) ([]T, error) {
 	body, err := json.Marshal(input)
 	if err != nil {

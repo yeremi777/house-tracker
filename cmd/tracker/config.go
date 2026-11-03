@@ -94,7 +94,7 @@ func (d *duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// loadConfig reads the non-secret settings; the tracker validates the policy values when it builds the Runner.
+// loadConfig reads the non-secret settings.
 func loadConfig(path string) (config, error) {
 	f, err := os.Open(path)
 	if err != nil {

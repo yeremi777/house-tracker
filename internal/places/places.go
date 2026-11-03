@@ -31,7 +31,7 @@ type Source struct {
 	client   *http.Client
 }
 
-// fieldMask asks only for what a Listing needs; the phone fields put each call in the Text Search Enterprise SKU.
+// fieldMask asks only for Listing fields; the phone fields bill as Text Search Enterprise.
 const fieldMask = "places.id,places.displayName,places.internationalPhoneNumber,places.googleMapsUri,places.formattedAddress,nextPageToken"
 
 func New(baseURL, apiKey string, queries []Query) (*Source, error) {
@@ -56,14 +56,13 @@ func New(baseURL, apiKey string, queries []Query) (*Source, error) {
 
 func (s *Source) Name() string { return "maps" }
 
-// pending is a query page still to read: the query's index and Google's page token ("" for page 1).
+// pending is a query page still to read; an empty Token is page 1.
 type pending struct {
 	Query int    `json:"q"`
 	Token string `json:"t"`
 }
 
-// Page reads the next pending page. Pages go breadth first: page 1 of every query, then page 2 of each, and so on,
-// so every area is searched before any area goes deeper. The cursor carries the pages still to read.
+// Page reads the next pending page, breadth first: page 1 of every query before any page 2.
 func (s *Source) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
 	queue, err := s.parseCursor(cursor)
 	if err != nil {
@@ -126,7 +125,7 @@ type place struct {
 	Address string `json:"formattedAddress"`
 }
 
-// listing is nil when the place has no Indonesian mobile number, since an Opener needs WhatsApp.
+// listing is nil for a place without an Indonesian mobile number.
 func (p place) listing(q Query) *tracker.Listing {
 	phone, err := tracker.ParsePhone(p.Phone)
 	if err != nil {

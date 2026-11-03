@@ -61,8 +61,7 @@ type update struct {
 	} `json:"message"`
 }
 
-// Listen sets the command menu, then answers each message from the operator's chat with answer until ctx ends.
-// Messages from any other chat are skipped unanswered; a failed poll is logged and retried.
+// Listen sets the command menu and answers the operator's chat until ctx ends; other chats are ignored.
 func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx context.Context, text string) string) error {
 	commands := make([]map[string]string, len(menu))
 	for i, c := range menu {
@@ -105,7 +104,7 @@ func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx contex
 	return nil
 }
 
-// call posts body to a Bot API method and returns the response; errors never carry the token.
+// call posts body to a Bot API method; errors never carry the token.
 func (b *Bot) call(ctx context.Context, client *http.Client, method string, body map[string]any) ([]byte, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {

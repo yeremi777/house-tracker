@@ -40,8 +40,7 @@ func Open(ctx context.Context, db *sql.DB) (*Client, error) {
 	return &Client{cli: whatsmeow.NewClient(device, waLog.Stdout("whatsapp", "WARN", true))}, nil
 }
 
-// Pair links this device to the account of phone with a pairing code that show displays,
-// and returns once the account's existing chats are recorded in tr.
+// Pair links this device by pairing code and returns once the existing chats are recorded.
 func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Tracker, show func(code string)) error {
 	if c.cli.Store.ID != nil {
 		return errors.New("already linked; to pair again, log this device out in WhatsApp > Linked devices, run `tracker run` once so it clears the session, then pair")
@@ -71,7 +70,7 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Trac
 		return fmt.Errorf("connect to whatsapp: %w", err)
 	}
 	defer c.cli.Disconnect()
-	// PairPhone needs the login websocket, which is ready once the first QR item arrives.
+	// PairPhone needs the login socket, which is ready at the first QR item.
 	if first := <-qr; first.Event != whatsmeow.QRChannelEventCode {
 		return fmt.Errorf("pairing stopped before it started: %s", first.Event)
 	}
@@ -83,7 +82,7 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Trac
 	for item := range qr {
 		switch item.Event {
 		case whatsmeow.QRChannelSuccess.Event:
-			// WhatsApp keeps the new device only after its first login, which follows a reconnect after pairing.
+			// WhatsApp keeps a new device only after its first login.
 			select {
 			case <-loggedIn:
 			case <-time.After(time.Minute):
@@ -91,7 +90,7 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Trac
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-			// Sending waits on this: an Opener must never reach a number whose chat history has not landed yet.
+			// Openers wait on this, so none reaches a chat whose history has not landed.
 			if err := awaitHistory(ctx, chunks, 10*time.Second, 3*time.Minute); err != nil {
 				return fmt.Errorf("linked, but %w; remove the device in WhatsApp > Linked devices and pair again", err)
 			}
@@ -104,8 +103,7 @@ func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Trac
 	return errors.New("pairing failed: connection closed")
 }
 
-// Run connects, feeds account events to the tracker, calls ready once after the first login,
-// and returns when ctx ends or the session can no longer be used.
+// Run feeds account events to the tracker until ctx or the session ends, calling ready after the first login.
 func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner, ready func()) error {
 	if c.cli.Store.ID == nil {
 		return errors.New("not linked; run `tracker pair <your number>` first")
@@ -182,7 +180,7 @@ func (c *Client) IsOnWhatsApp(ctx context.Context, p tracker.Phone) (bool, error
 	return len(resp) == 1 && resp[0].IsIn, nil
 }
 
-// Typing goes online only for the Opener, because WhatsApp mutes phone notifications while a linked device is online.
+// Typing goes online only for the Opener, since an online linked device mutes phone notifications.
 func (c *Client) Typing(ctx context.Context, p tracker.Phone) error {
 	if err := c.cli.SendPresence(ctx, types.PresenceAvailable); err != nil {
 		return fmt.Errorf("go online: %w", err)

@@ -241,7 +241,7 @@ func (t *Tracker) recordOpener(ctx context.Context, m Message) error {
 	return nil
 }
 
-// openersSince counts the Openers sent at or after since, and returns the time of the latest Opener ever sent.
+// openersSince counts the Openers sent since a time and returns the latest Opener's time.
 func (t *Tracker) openersSince(ctx context.Context, since time.Time) (int, time.Time, error) {
 	var (
 		count  int
@@ -266,7 +266,7 @@ func (d Direction) column() string {
 	return "in"
 }
 
-// recordMessage stores a Contact's message once and reports whether it was new; a non-Contact's message only marks a known chat.
+// recordMessage stores a Contact's message once; a non-Contact's message only marks a known chat.
 func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, isNew bool, err error) {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -326,7 +326,7 @@ func (t *Tracker) markAlerted(ctx context.Context, phones []Phone, at time.Time)
 	return nil
 }
 
-// publish tells each subscriber that phone changed, dropping the note for a subscriber that is not keeping up.
+// publish notifies each subscriber of a change, dropping it for a subscriber that lags.
 func (t *Tracker) publish(phone Phone) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

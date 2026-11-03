@@ -49,7 +49,7 @@ func toMessage(ctx context.Context, evt *events.Message, lids pnResolver) (track
 	return m, true, nil
 }
 
-// peerPhone finds the phone-number JID of the other side of a one-to-one chat, which WhatsApp may address by LID.
+// peerPhone finds the phone JID of the other side of a chat, which WhatsApp may address by LID.
 func peerPhone(ctx context.Context, src types.MessageSource, lids pnResolver) (types.JID, error) {
 	chat := src.Chat.ToNonAD()
 	if chat.Server == types.DefaultUserServer {
@@ -105,8 +105,7 @@ func labelled(label, detail string) string {
 	return strings.TrimSpace(label + " " + detail)
 }
 
-// knownChats lists the Indonesian numbers that have a one-to-one chat in a history sync,
-// and counts the chats addressed by a LID whose phone number neither the chunk nor the store knows.
+// knownChats lists the Indonesian numbers in a history sync and counts LID chats it cannot resolve.
 func knownChats(ctx context.Context, hs *waHistorySync.HistorySync, lids pnResolver) ([]tracker.Phone, int) {
 	pnByLID := map[string]string{}
 	for _, m := range hs.GetPhoneNumberToLidMappings() {

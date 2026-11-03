@@ -8,8 +8,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 )
 
-// awaitHistory returns once the initial bootstrap chunk has arrived and no chunk followed it for quiet.
-// WhatsApp sends no end-of-history marker, so silence after the bootstrap is the signal.
+// awaitHistory returns once chunks stop for quiet after the bootstrap chunk, as WhatsApp sends no end marker.
 func awaitHistory(ctx context.Context, chunks <-chan waHistorySync.HistorySync_HistorySyncType, quiet, limit time.Duration) error {
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()

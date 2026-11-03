@@ -185,8 +185,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	return err
 }
 
-// curationSources builds the enabled Sources, in curation order, and the post classifier;
-// a Source without its settings is off and says so.
+// curationSources builds the enabled Sources in curation order and the post classifier.
 func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 	var sources []tracker.Source
 	classifier, err := postClassifier(cfg)
@@ -254,8 +253,7 @@ func postClassifier(cfg config) (tracker.Classifier, error) {
 	return c, nil
 }
 
-// socialOn reports whether a social Source can run, logging why when it cannot:
-// unread posts would only fill the Inbox unclassified, so it needs the classifier too.
+// socialOn reports whether a social Source can run and logs why when it cannot.
 func socialOn(name string, configured bool, setting, token string, classifier tracker.Classifier) bool {
 	switch {
 	case !configured:
@@ -307,7 +305,7 @@ func sendLoop(ctx context.Context, r *tracker.Runner, poll time.Duration) {
 			log.Printf("send opener: %v", err)
 			next = time.Now().Add(poll)
 		}
-		// Go timers stop while the laptop sleeps, so long waits are taken in poll-sized steps.
+		// Go timers pause while the laptop sleeps, so waits run in poll-sized steps.
 		if sleep(ctx, min(time.Until(next), poll)) != nil {
 			return
 		}

@@ -19,7 +19,7 @@ type Threads struct {
 	postsPerKeyword int
 }
 
-// NewThreads searches each keyword; each post's house type comes from the post itself.
+// NewThreads searches Threads for each keyword.
 func NewThreads(baseURL, token string, keywords []string, postsPerKeyword int) (*Threads, error) {
 	switch {
 	case len(keywords) == 0:
@@ -46,7 +46,7 @@ type threadsPost struct {
 	Text      string   `json:"text"`
 }
 
-// unixTime reads seconds since the epoch written as a JSON string or number; anything else reads as zero and sorts last.
+// unixTime reads epoch seconds from a JSON string or number; anything else reads as zero.
 type unixTime int64
 
 func (u *unixTime) UnmarshalJSON(b []byte) error {
@@ -57,8 +57,7 @@ func (u *unixTime) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Page searches the keyword at index cursor and returns its posts newest first.
-// The actor may return more posts than asked for and bills each one.
+// Page searches the keyword at cursor, newest first; the actor bills every post it returns.
 func (t *Threads) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
 	index := 0
 	if cursor != "" {

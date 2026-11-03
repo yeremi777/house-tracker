@@ -110,7 +110,7 @@ func (r *Runner) SendNext(ctx context.Context) (time.Time, error) {
 	if err := t.setStatus(ctx, phone, "queued", "sending"); err != nil {
 		return time.Time{}, err
 	}
-	// The Contact goes back to the Queue even when ctx is cancelled, so a stop never strands it in sending.
+	// The Contact is requeued even after ctx is cancelled, so a stop never strands it.
 	requeue := func() error { return t.setStatus(context.WithoutCancel(ctx), phone, "sending", "queued") }
 	skip, err := r.skipReason(ctx, phone)
 	if err != nil {
@@ -130,7 +130,7 @@ func (r *Runner) SendNext(ctx context.Context) (time.Time, error) {
 	return r.earliestSend(ctx, sent.At)
 }
 
-// earliestSend is the first moment at or after now that the send window, the daily cap, and the gap allow an Opener.
+// earliestSend is the first moment the send window, daily cap, and gap allow an Opener.
 func (r *Runner) earliestSend(ctx context.Context, now time.Time) (time.Time, error) {
 	local := now.In(wib)
 	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wib)
@@ -324,7 +324,7 @@ func phonesOf(ws []Waiting) []Phone {
 	return phones
 }
 
-// clockTime shows t as a WIB time of day, with the date when it is not on now's day.
+// clockTime shows t in WIB, with the date when it is not today.
 func clockTime(t, now time.Time) string {
 	t, now = t.In(wib), now.In(wib)
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {

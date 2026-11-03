@@ -136,7 +136,7 @@ func (c *Commands) inbox(ctx context.Context) (string, error) {
 	return b.String(), nil
 }
 
-// line is one Listing as "price · type · area · number link", leaving out what it does not have.
+// line formats a Listing as price, type, area, number, and post link.
 func line(l tracker.Listing, phone string) string {
 	parts := []string{"price unknown"}
 	if l.Price > 0 {

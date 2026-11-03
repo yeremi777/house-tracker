@@ -28,7 +28,7 @@ type dashboard struct {
 	pages   *template.Template
 }
 
-// New serves the Inbox, the manual Source, and live conversations, with the Inbox filtered by budget unless the page asks for another.
+// New serves the Inbox, manual listings, and live conversations at a default budget.
 func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	if budget <= 0 {
 		return nil, errors.New("dashboard budget must be positive")
@@ -259,7 +259,7 @@ func (d *dashboard) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parsePrice reads a rupiah amount such as "1300000", "1.300.000", "Rp 1,3jt", or "1.3 juta"; empty means unknown, 0.
+// parsePrice reads rupiah amounts such as "1.300.000" or "1,3jt"; empty means unknown.
 func parsePrice(raw string) (int64, error) {
 	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), " ", ""))
 	if s == "" {

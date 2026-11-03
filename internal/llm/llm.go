@@ -52,7 +52,7 @@ When a post gives several periods, report the monthly price if there is one, oth
 "owner_phone" is the number to contact the owner, copied in +62 form from the post's numbers, null when none fits.
 Reply with JSON only, no prose: {"results": [{"index": 0, "kind": "...", "house_type": ..., "price": ..., "price_period": ..., "area": ..., "owner_phone": ...}]} with exactly one object per post.`
 
-// Classify sends the posts as one request; an answer that is not one valid object per post is an error.
+// Classify sends the posts in one request and refuses an answer without one valid result per post.
 func (c *Classifier) Classify(ctx context.Context, posts []tracker.PostToClassify) ([]tracker.Classification, error) {
 	var user strings.Builder
 	for i, p := range posts {
@@ -195,7 +195,7 @@ func (c *Classifier) complete(ctx context.Context, user string) (string, error) 
 	return out.Choices[0].Message.Content, nil
 }
 
-// monthly turns a price for period into a monthly price; a daily or weekly price is a short stay, so it reads as unknown (0).
+// monthly turns a price for period into a monthly one; daily and weekly prices read as unknown.
 func monthly(price int64, period *string) int64 {
 	if period == nil {
 		return price

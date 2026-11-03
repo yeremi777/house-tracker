@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// SourceItem is one post or place from a Source. A Source that reads its own Listings sets Listing;
-// a Source of free-text posts sets Post and leaves the reading to Curate. Neither means no WhatsApp number.
+// SourceItem is one post or place: a Listing when the Source reads it, a Post when Curate must.
 type SourceItem struct {
 	ID      string
 	Listing *Listing
@@ -38,7 +37,7 @@ type PostToClassify struct {
 	Phones []Phone
 }
 
-// Classification is what a Classifier read from one post; zero fields mean the post did not say.
+// Classification is what a Classifier read from one post; a zero field means the post did not say.
 type Classification struct {
 	Kind       Kind
 	HouseType  HouseType
@@ -52,14 +51,14 @@ type Classifier interface {
 	Classify(ctx context.Context, posts []PostToClassify) ([]Classification, error)
 }
 
-// Source pages through its items, newest first where the Source has an order, older pages after.
+// Source pages through its items, newest first where it has an order.
 type Source interface {
 	Name() string
-	// Page returns the items at cursor ("" for the first page) and the cursor of the next page ("" at the end).
+	// Page returns the items at cursor and the next cursor; "" is the first page and the end.
 	Page(ctx context.Context, cursor string) (items []SourceItem, next string, err error)
 }
 
-// CurationReport counts what one Curation of one Source did; ClassifyError is the last classifier failure, if any.
+// CurationReport counts what one Curation of one Source did.
 type CurationReport struct {
 	Source        string
 	Fetched       int
@@ -79,8 +78,7 @@ type pendingPost struct {
 	phones []Phone
 }
 
-// Curate takes up to limit unseen Source items from src, fetching at most five times limit,
-// and reads every post with text through classifier in batches of at most five.
+// Curate reads up to limit unseen items from src, fetching at most five times limit.
 func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {
@@ -146,7 +144,7 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 	return report, flush()
 }
 
-// classifyAndRecord reads a batch of posts; when the classifier is missing or fails, every post in the batch is unclassified.
+// classifyAndRecord classifies a batch; a missing or failing classifier leaves it unclassified.
 func (t *Tracker) classifyAndRecord(ctx context.Context, report *CurationReport, classifier Classifier, batch []pendingPost) error {
 	if len(batch) == 0 {
 		return nil
@@ -183,9 +181,7 @@ func (t *Tracker) classifyAndRecord(ctx context.Context, report *CurationReport,
 	return nil
 }
 
-// reading turns a post and its Classification (nil when unread) into an outcome and, for offers and unread posts,
-// a Listing; a post without a number gives a Listing with a zero Phone, which is a Link-only Listing.
-// A post that does not say kost or kontrakan is read as kost, since an Opener has to name one.
+// reading turns a post and its Classification into an outcome and a Listing; an unclear house type reads as kost.
 func reading(p pendingPost, c *Classification) (string, *Listing) {
 	listing := &Listing{HouseType: Kost, URL: p.post.URL, Note: p.post.Text}
 	if len(p.phones) > 0 {
@@ -219,8 +215,7 @@ var (
 	lastGroup   = regexp.MustCompile(`[\s.\-]+\d+$`)
 )
 
-// phonesIn finds the distinct Indonesian mobile numbers written in text, in order.
-// A match that runs into following digits, as in "0812 3456 7890 15 menit", drops trailing digit groups until it reads.
+// phonesIn finds the distinct Indonesian mobile numbers in text, trimming digit groups that run on.
 func phonesIn(text string) []Phone {
 	var phones []Phone
 	for _, raw := range phoneInText.FindAllString(text, -1) {
@@ -248,7 +243,7 @@ func (t *Tracker) isSeen(ctx context.Context, source, id string) (bool, error) {
 	return seen, nil
 }
 
-// recordItem stores an item's outcome together with its Listing, or its Link-only Listing when the Listing has no Phone.
+// recordItem stores an item's outcome together with its Listing.
 func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, outcome string, listing *Listing) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -287,7 +282,7 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 	return nil
 }
 
-// unclassifiedMark starts the note of a Listing the classifier has not read; the rest of the note is the post text.
+// unclassifiedMark starts the note of a Listing the classifier has not read.
 const unclassifiedMark = "[unclassified] "
 
 // ReReadReport counts what one ReadUnclassified did.
@@ -304,9 +299,7 @@ type unreadListing struct {
 	post       pendingPost
 }
 
-// ReadUnclassified sends the open unclassified Listings to classifier again, five at a time.
-// An offer keeps its Listing with the classified fields; a seeker or other post leaves the Inbox.
-// A batch the classifier fails stays unclassified for the next run, and its error is returned.
+// ReadUnclassified sends open unclassified Listings to classifier again; a failed batch waits for the next run.
 func (t *Tracker) ReadUnclassified(ctx context.Context, classifier Classifier) (ReReadReport, error) {
 	var report ReReadReport
 	if classifier == nil {
@@ -369,7 +362,7 @@ func (t *Tracker) unclassified(ctx context.Context) ([]unreadListing, error) {
 	return unread, rows.Err()
 }
 
-// applyReading replaces an unclassified Listing with what the classifier read: updated for an offer, removed otherwise.
+// applyReading updates an unclassified Listing for an offer and removes it otherwise.
 func (t *Tracker) applyReading(ctx context.Context, u unreadListing, outcome string, listing *Listing) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {

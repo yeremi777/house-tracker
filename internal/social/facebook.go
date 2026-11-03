@@ -21,7 +21,7 @@ type Facebook struct {
 	postsPerGroup int
 }
 
-// NewFacebook reads the groups at the given URLs; each post's house type comes from the post itself.
+// NewFacebook reads the public groups at the given URLs.
 func NewFacebook(baseURL, token string, groups []string, postsPerGroup int) (*Facebook, error) {
 	switch {
 	case len(groups) == 0:
@@ -49,7 +49,7 @@ type groupPost struct {
 	Error string `json:"error"`
 }
 
-// Page runs the actor for one group, the group at index cursor, and returns its newest posts first.
+// Page runs the actor for the group at cursor and returns its newest posts first.
 func (f *Facebook) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
 	index := 0
 	if cursor != "" {
@@ -79,7 +79,7 @@ func (f *Facebook) Page(ctx context.Context, cursor string) ([]tracker.SourceIte
 	return items, next, nil
 }
 
-// postedAt reads the post time; an unreadable time sorts last instead of failing the page.
+// postedAt reads the post time; an unreadable time sorts last.
 func postedAt(p groupPost) time.Time {
 	t, _ := time.Parse(time.RFC3339, p.Time)
 	return t

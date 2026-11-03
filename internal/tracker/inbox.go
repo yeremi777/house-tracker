@@ -13,9 +13,7 @@ import (
 
 var ErrNotInInbox = errors.New("number has no listing waiting in the inbox")
 
-// Listing is one advertised rental found on a Source. A zero Phone makes it a Link-only Listing,
-// followed up by hand through URL. Price is the monthly rent in rupiah, 0 when unknown;
-// for a range it is the lower end. ID is set on Listings read back from the tracker.
+// Listing is one advertised rental; a zero Phone makes it Link-only, and Price is monthly rupiah, 0 when unknown.
 type Listing struct {
 	ID           int64
 	Phone        Phone
@@ -135,9 +133,7 @@ func (t *Tracker) Approve(ctx context.Context, phone Phone) error {
 	return nil
 }
 
-// Inbox lists the numbers waiting for approval against a Budget in rupiah.
-// A number is in budget when any of its Listings starts at or under the Budget; otherwise it shows
-// under unknown price when any Listing has no price, and is hidden when every Listing costs more.
+// Inbox lists the numbers waiting for approval: in budget, price unknown, and Link-only.
 func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 	if budget <= 0 {
 		return Inbox{}, errors.New("budget must be positive")
@@ -272,7 +268,7 @@ func (t *Tracker) Changes() (changes <-chan Phone, stop func()) {
 	}
 }
 
-// linkOnlyInBudget lists the open Link-only Listings at or under budget, cheapest first, then the unpriced ones, newest first.
+// linkOnlyInBudget lists the open Link-only Listings at or under budget, then the unpriced ones.
 func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]Listing, error) {
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT `+listingColumns+`
