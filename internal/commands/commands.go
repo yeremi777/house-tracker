@@ -40,8 +40,7 @@ var menu = []MenuItem{
 	{"waiting", "Owners waiting for your reply"},
 	{"chats", "Latest contacts and their state"},
 	{"inbox", "Listings waiting for approval, with post links"},
-	{"curation", "Source switches and the last curation; /curation <source> on|off changes one"},
-	{"curate", "Run a curation of the switched-on sources"},
+	{"curation", "Source switches, Curate now, and the last curation; /curation <source> on|off changes one"},
 	{"dashboard", "Dashboard links for the local machine and the VPN"},
 	{"help", "List the commands"},
 }
@@ -100,8 +99,6 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 			return panel
 		}
 		reply = c.switchSource(ctx, args)
-	case "/curate":
-		reply = c.curate("Turn one on with /curation facebook on, then send /curate.")
 	case "/dashboard":
 		reply = "Dashboard" + c.dashboardLinks()
 	default:
@@ -241,7 +238,7 @@ func (c *Commands) switchSource(ctx context.Context, args []string) string {
 		}
 		return err.Error()
 	}
-	return fmt.Sprintf("%s is %s. Send /curate to run a curation.", args[0], args[1])
+	return fmt.Sprintf("%s is %s. Send /curation and press Curate now to run a curation.", args[0], args[1])
 }
 
 // Press answers a tap on a button under the curation panel with the panel as it now is, below what the tap did.
@@ -251,7 +248,7 @@ func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
 	name, state, _ := strings.Cut(source, ":")
 	switch {
 	case data == "curate":
-		lead = c.curate("Turn one on below, then press Curate now.")
+		lead = c.curate()
 	case data == "refresh":
 	case action == "switch" && (state == "on" || state == "off"):
 		err := c.curator.Switch(ctx, name, state == "on")
@@ -310,7 +307,7 @@ func (c *Commands) curationPanel(ctx context.Context) (telegram.Reply, error) {
 	last, ok := c.curator.Last()
 	switch {
 	case !ok:
-		b.WriteString("\nNo curation since the tracker started. Send /curate to run one.")
+		b.WriteString("\nNo curation since the tracker started. Press Curate now to run one.")
 	case last.Running:
 		fmt.Fprintf(&b, "\nLast curation: started %s, still running", last.Started.In(wib).Format("15:04"))
 	default:
@@ -324,11 +321,11 @@ func (c *Commands) curationPanel(ctx context.Context) (telegram.Reply, error) {
 }
 
 // curate starts a Curation and names its Sources, or says why it cannot.
-func (c *Commands) curate(howToTurnOn string) string {
+func (c *Commands) curate() string {
 	started, err := c.curator.Start()
 	switch {
 	case errors.Is(err, tracker.ErrNoSourceOn):
-		return "Every source is off. " + howToTurnOn
+		return "Every source is off. Turn one on below, then press Curate now."
 	case errors.Is(err, tracker.ErrCurationRunning):
 		last, _ := c.curator.Last()
 		return "A curation is already running since " + last.Started.In(wib).Format("15:04") + "."

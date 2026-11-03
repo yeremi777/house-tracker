@@ -9,7 +9,7 @@ House Tracker finds kost and kontrakan for rent in Jakarta. It sends each approv
 - A local dashboard shows the Listings against your Budget. You approve which Contacts get an Opener.
 - Sends the Opener `halo selamat <pagi|siang|sore|malam>, saya mau bertanya soal <kost|kontrakan>?` from your own WhatsApp, at most 20 a day, from 08:00 to 20:00 WIB.
 - Alerts you on Telegram on every reply, and reminds you while a Contact is Waiting on you.
-- Answers `/waiting`, `/chats`, `/inbox`, `/curation`, `/curate`, and `/dashboard` on Telegram when you are away from the dashboard; `/curation` has buttons to switch Sources and curate.
+- Answers `/waiting`, `/chats`, `/inbox`, `/curation`, and `/dashboard` on Telegram when you are away from the dashboard; `/curation` has buttons to switch Sources and to Curate now.
 - Keeps the post link of every Listing. A post with no WhatsApp number becomes a Link-only Listing that you follow up by hand.
 
 ## How it works
@@ -32,7 +32,7 @@ Requirements: Go 1.26, a WhatsApp account, a Telegram bot, an [Apify](https://ap
 ```sh
 make setup                     # creates .env; fill in the keys
 make pair NUMBER=08xxxxxxxxxx  # your own number; enter the code under Linked devices > Link a device > Link with phone number instead
-make run                       # send and watch; /curate on Telegram curates; Ctrl+C stops it
+make run                       # send and watch; /curation on Telegram curates; Ctrl+C stops it
 ```
 
 Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN, while it runs. `make` lists every command.

@@ -189,7 +189,7 @@ func TestMenuListsEveryCommand(t *testing.T) {
 	for _, m := range c.Menu() {
 		names = append(names, m.Command)
 	}
-	if strings.Join(names, ",") != "waiting,chats,inbox,curation,curate,dashboard,help" {
+	if strings.Join(names, ",") != "waiting,chats,inbox,curation,dashboard,help" {
 		t.Errorf("menu = %v", names)
 	}
 }
@@ -230,11 +230,11 @@ func (c told) Notify(_ context.Context, text string) error {
 
 func TestCurationShowsAndChangesTheSourceSwitches(t *testing.T) {
 	_, _, c := setup(t)
-	want := "Curation sources\n• facebook: off\n• maps: unavailable (GOOGLE_PLACES_API_KEY is not set)\nNo curation since the tracker started. Send /curate to run one."
+	want := "Curation sources\n• facebook: off\n• maps: unavailable (GOOGLE_PLACES_API_KEY is not set)\nNo curation since the tracker started. Press Curate now to run one."
 	if got := answer(t, c, "/curation"); got != want {
 		t.Errorf("/curation = %q, want %q", got, want)
 	}
-	if got := answer(t, c, "/curation facebook on"); got != "facebook is on. Send /curate to run a curation." {
+	if got := answer(t, c, "/curation facebook on"); got != "facebook is on. Send /curation and press Curate now to run a curation." {
 		t.Errorf("/curation facebook on = %q", got)
 	}
 	if got := answer(t, c, "/curation"); !strings.Contains(got, "• facebook: on") {
@@ -252,7 +252,7 @@ func TestCurationShowsAndChangesTheSourceSwitches(t *testing.T) {
 	}
 }
 
-func TestCurateStartsACurationAndRefusesWhenEverySourceIsOff(t *testing.T) {
+func TestCurateNowIsAButtonAndItsSummaryShowsInCuration(t *testing.T) {
 	tr, _, _ := setup(t)
 	tell := make(told, 2)
 	c, err := commands.New(tr, 1_300_000, []commands.DashboardLink{{Where: "the local machine", URL: "http://127.0.0.1:8080"}}, curator(t, tr, tell))
@@ -260,12 +260,12 @@ func TestCurateStartsACurationAndRefusesWhenEverySourceIsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := answer(t, c, "/curate"); got != "Every source is off. Turn one on with /curation facebook on, then send /curate." {
-		t.Errorf("/curate with every source off = %q", got)
+	if got := answer(t, c, "/curate"); !strings.HasPrefix(got, "Commands:") || strings.Contains(got, "/curate ") {
+		t.Errorf("/curate = %q, want the command list without /curate", got)
 	}
 	answer(t, c, "/curation facebook on")
-	if got := answer(t, c, "/curate"); got != "Curation started for facebook. A summary follows when it ends." {
-		t.Errorf("/curate = %q", got)
+	if got := c.Press(context.Background(), "curate").Text; !strings.HasPrefix(got, "Curation started for facebook. A summary follows when it ends.") {
+		t.Errorf("Curate now = %q", got)
 	}
 	select {
 	case done := <-tell:
@@ -334,7 +334,7 @@ func TestCurationButtonsSwitchSourcesAndCurateInPlace(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no summary within 5s")
 	}
-	if typed := answer(t, c, "/curation facebook off"); typed != "facebook is off. Send /curate to run a curation." {
+	if typed := answer(t, c, "/curation facebook off"); typed != "facebook is off. Send /curation and press Curate now to run a curation." {
 		t.Errorf("typed /curation facebook off = %q", typed)
 	}
 }

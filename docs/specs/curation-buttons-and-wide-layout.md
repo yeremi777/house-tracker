@@ -13,13 +13,13 @@ The operator changes Source switches and starts a Curation from Telegram by pres
 ### Telegram buttons
 - AC-1: `/curation` replies with one button per available Source naming its target state, such as `Facebook: turn on`, and a `Curate now` button; an unavailable Source gets no button.
 - AC-2: Pressing a switch button sets that Source to the state the button names and rewrites the same message to show the switches and buttons as they now are; pressing a button whose target already holds still rewrites the message without an error.
-- AC-3: Pressing `Curate now` rewrites the message with the same text `/curate` gives, above the switches and buttons, whether the Curation started or was refused.
+- AC-3: Pressing `Curate now` rewrites the message with whether the Curation started or was refused, above the switches and buttons.
 - AC-4: A button press from any chat other than the configured one is ignored.
-- AC-5: Typed `/curation <source> on|off` and `/curate` work as before.
+- AC-5: Typed `/curation <source> on|off` works as before; `/curate` is gone from the menu, because `Curate now` is a button under `/curation`.
 
 ### Dashboard
 - AC-6: The brand "House Tracker" on every page links to the Inbox.
-- AC-7: Card lists on the Inbox, Checked, Conversations, and Curation pages fill the width beside the sidebar in as many columns as fit, one on a phone; a conversation's messages and the Add listing form stay one column.
+- AC-7: Every page fills the width beside the sidebar. The Inbox and Checked show one full-width card per row, because their posts differ in length; the Conversations list and the Curation Sources fill as many columns as fit, one on a phone; a conversation's messages fill the width; the Add listing form sits in a card of form width.
 - AC-8: Post text longer than four lines is cut to four lines with a Show more control that reveals the rest.
 - AC-9: The pages read well at 2000px, 1280px, and 390px wide; judged by `rubric`.
 
