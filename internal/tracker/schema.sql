@@ -58,3 +58,9 @@ CREATE TABLE IF NOT EXISTS source_item (
     seen_at     INTEGER NOT NULL,
     PRIMARY KEY (source, external_id)
 );
+
+CREATE TABLE IF NOT EXISTS post_text (
+    fingerprint   TEXT PRIMARY KEY,
+    outcome       TEXT NOT NULL,
+    first_seen_at INTEGER NOT NULL
+);

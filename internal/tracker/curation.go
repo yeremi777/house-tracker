@@ -2,12 +2,15 @@ package tracker
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // SourceItem is one post or place: a Listing when the Source reads it, a Post when Curate must.
@@ -65,6 +68,7 @@ type CurationReport struct {
 	New           int
 	Listings      int
 	LinkOnly      int
+	Duplicates    int
 	Unclassified  int
 	ClassifyError error
 }
@@ -73,9 +77,11 @@ type CurationReport struct {
 const classifyBatch = 5
 
 type pendingPost struct {
-	id     string
-	post   Post
-	phones []Phone
+	id          string
+	post        Post
+	phones      []Phone
+	fingerprint string
+	copies      []string
 }
 
 // Curate reads up to limit unseen items from src, fetching at most five times limit.
@@ -109,7 +115,25 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 			if err != nil {
 				return report, errors.Join(err, flush())
 			}
-			if seen || slices.ContainsFunc(batch, func(p pendingPost) bool { return p.id == item.ID }) {
+			if seen || slices.ContainsFunc(batch, func(p pendingPost) bool { return p.id == item.ID || slices.Contains(p.copies, item.ID) }) {
+				continue
+			}
+			if item.Post != nil && strings.TrimSpace(item.Post.Text) != "" {
+				p := pendingPost{id: item.ID, post: *item.Post, phones: phonesIn(item.Post.Text), fingerprint: fingerprint(item.Post.Text)}
+				copied, err := t.recordCopy(ctx, &report, batch, p)
+				if err != nil {
+					return report, errors.Join(err, flush())
+				}
+				if copied {
+					continue
+				}
+				report.New++
+				batch = append(batch, p)
+				if len(batch) == classifyBatch {
+					if err := flush(); err != nil {
+						return report, err
+					}
+				}
 				continue
 			}
 			report.New++
@@ -123,17 +147,8 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 				}
 				continue
 			}
-			if strings.TrimSpace(item.Post.Text) == "" {
-				if err := t.recordItem(ctx, &report, item.ID, "no_phone", nil); err != nil {
-					return report, errors.Join(err, flush())
-				}
-				continue
-			}
-			batch = append(batch, pendingPost{id: item.ID, post: *item.Post, phones: phonesIn(item.Post.Text)})
-			if len(batch) == classifyBatch {
-				if err := flush(); err != nil {
-					return report, err
-				}
+			if err := t.recordItem(ctx, &report, item.ID, "no_phone", nil); err != nil {
+				return report, errors.Join(err, flush())
 			}
 		}
 		if next == "" {
@@ -177,8 +192,66 @@ func (t *Tracker) classifyAndRecord(ctx context.Context, report *CurationReport,
 		if err := t.recordItem(ctx, report, p.id, outcome, listing); err != nil {
 			return err
 		}
+		for _, copy := range p.copies {
+			if err := t.recordItem(ctx, report, copy, outcome, nil); err != nil {
+				return err
+			}
+		}
+		if err := t.rememberText(ctx, p.fingerprint, outcome); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// recordCopy records p as seen without reading it when its text matches a post already read or waiting in batch.
+func (t *Tracker) recordCopy(ctx context.Context, report *CurationReport, batch []pendingPost, p pendingPost) (bool, error) {
+	if p.fingerprint == "" {
+		return false, nil
+	}
+	if i := slices.IndexFunc(batch, func(b pendingPost) bool { return b.fingerprint == p.fingerprint }); i >= 0 {
+		batch[i].copies = append(batch[i].copies, p.id)
+		report.Duplicates++
+		return true, nil
+	}
+	var outcome string
+	err := t.db.QueryRowContext(ctx, `SELECT outcome FROM post_text WHERE fingerprint = ?`, p.fingerprint).Scan(&outcome)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look up post text: %w", err)
+	}
+	report.Duplicates++
+	return true, t.recordItem(ctx, report, p.id, outcome, nil)
+}
+
+// rememberText stores the outcome of a post's text so later copies skip the classifier.
+func (t *Tracker) rememberText(ctx context.Context, fingerprint, outcome string) error {
+	if fingerprint == "" {
+		return nil
+	}
+	_, err := t.db.ExecContext(ctx,
+		`INSERT INTO post_text (fingerprint, outcome, first_seen_at) VALUES (?, ?, ?) ON CONFLICT (fingerprint) DO UPDATE SET outcome = excluded.outcome`,
+		fingerprint, outcome, t.clock.Now().UnixMilli())
+	if err != nil {
+		return fmt.Errorf("remember post text: %w", err)
+	}
+	return nil
+}
+
+var linkInText = regexp.MustCompile(`(?:https?://|www\.|wa\.me/)\S+`)
+
+// fingerprint identifies a post's text regardless of case, spacing, punctuation, emoji, and links; "" when nothing is left.
+func fingerprint(text string) string {
+	words := strings.FieldsFunc(linkInText.ReplaceAllString(strings.ToLower(text), " "), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	if len(words) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.Join(words, " ")))
+	return hex.EncodeToString(sum[:16])
 }
 
 // reading turns a post and its Classification into an outcome and a Listing; an unclear house type reads as kost.
@@ -260,7 +333,16 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 		return err
 	}
 	linkOnly := listing != nil && listing.Phone == (Phone{})
-	if listing != nil {
+	repeat := false
+	if listing != nil && !linkOnly {
+		err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM listing WHERE phone = ? AND house_type = ? AND price IS ? AND done_at IS NULL)`,
+			listing.Phone.e164, listing.HouseType.name, sql.NullInt64{Int64: listing.Price, Valid: listing.Price > 0}).Scan(&repeat)
+		if err != nil {
+			return fmt.Errorf("look up the same offer: %w", err)
+		}
+	}
+	if listing != nil && !repeat {
 		l := *listing
 		l.Source = report.Source
 		if err := insertListing(ctx, tx, l, id, t.clock.Now()); err != nil {
@@ -271,12 +353,14 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 		return err
 	}
 	switch {
+	case repeat:
+		report.Duplicates++
 	case linkOnly:
 		report.LinkOnly++
 	case listing != nil:
 		report.Listings++
 	}
-	if listing != nil {
+	if listing != nil && !repeat {
 		t.publish(listing.Phone)
 	}
 	return nil
