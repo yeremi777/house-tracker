@@ -101,7 +101,7 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 		}
 		reply = c.switchSource(ctx, args)
 	case "/curate":
-		reply = c.curate()
+		reply = c.curate("Turn one on with /curation facebook on, then send /curate.")
 	case "/dashboard":
 		reply = "Dashboard" + c.dashboardLinks()
 	default:
@@ -251,9 +251,14 @@ func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
 	name, state, _ := strings.Cut(source, ":")
 	switch {
 	case data == "curate":
-		lead = c.curate()
+		lead = c.curate("Turn one on below, then press Curate now.")
+	case data == "refresh":
 	case action == "switch" && (state == "on" || state == "off"):
-		if err := c.curator.Switch(ctx, name, state == "on"); err != nil {
+		err := c.curator.Switch(ctx, name, state == "on")
+		switch {
+		case errors.Is(err, tracker.ErrUnknownSource):
+			lead = "That button is out of date."
+		case err != nil:
 			lead = err.Error()
 		}
 	default:
@@ -261,7 +266,10 @@ func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
 	}
 	panel, err := c.curationPanel(ctx)
 	if err != nil {
-		return telegram.Reply{Text: "That failed: " + err.Error()}
+		panel = telegram.Reply{
+			Text:    "Reading the switches failed: " + err.Error(),
+			Buttons: [][]telegram.Button{{{Text: "Refresh", Data: "refresh"}}},
+		}
 	}
 	if lead != "" {
 		panel.Text = lead + "\n\n" + panel.Text
@@ -316,11 +324,11 @@ func (c *Commands) curationPanel(ctx context.Context) (telegram.Reply, error) {
 }
 
 // curate starts a Curation and names its Sources, or says why it cannot.
-func (c *Commands) curate() string {
+func (c *Commands) curate(howToTurnOn string) string {
 	started, err := c.curator.Start()
 	switch {
 	case errors.Is(err, tracker.ErrNoSourceOn):
-		return "Every source is off. Turn one on with /curation facebook on, then send /curate."
+		return "Every source is off. " + howToTurnOn
 	case errors.Is(err, tracker.ErrCurationRunning):
 		last, _ := c.curator.Last()
 		return "A curation is already running since " + last.Started.In(wib).Format("15:04") + "."

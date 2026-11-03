@@ -3,8 +3,10 @@ package telegram_test
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +203,9 @@ func TestListenSendsButtonsAndRewritesTheMessageWhenOneIsTapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	buttons := [][]telegram.Button{{{Text: "Facebook: turn on", Data: "switch:facebook:on"}}, {{Text: "Curate now", Data: "curate"}}}
@@ -237,8 +242,12 @@ func TestListenSendsButtonsAndRewritesTheMessageWhenOneIsTapped(t *testing.T) {
 	if edit := bodies[3]; edit["chat_id"] != "987654" || edit["message_id"] != float64(42) || edit["text"] != "Curation started" || edit["reply_markup"] == nil {
 		t.Errorf("rewrite = %v, want message 42 rewritten with its buttons", edit)
 	}
-	if ack := bodies[4]; ack["callback_query_id"] != "cb-new" {
-		t.Errorf("acknowledgement = %v, want cb-new", ack)
+	if bodies[2]["callback_query_id"] != "cb-same" || bodies[4]["callback_query_id"] != "cb-new" {
+		t.Errorf("acknowledgements = %v then %v, want cb-same then cb-new", bodies[2], bodies[4])
+	}
+	cancel()
+	if strings.Contains(logged.String(), "rewrite a telegram message") {
+		t.Errorf("an unchanged rewrite was logged as a failure:\n%s", logged.String())
 	}
 	if strings.Join(pressed, ",") != "switch:facebook:on,curate" {
 		t.Errorf("pressed = %v, want only the operator's taps", pressed)

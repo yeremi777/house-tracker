@@ -9,7 +9,7 @@ House Tracker finds kost and kontrakan for rent in Jakarta. It sends each approv
 - A local dashboard shows the Listings against your Budget. You approve which Contacts get an Opener.
 - Sends the Opener `halo selamat <pagi|siang|sore|malam>, saya mau bertanya soal <kost|kontrakan>?` from your own WhatsApp, at most 20 a day, from 08:00 to 20:00 WIB.
 - Alerts you on Telegram on every reply, and reminds you while a Contact is Waiting on you.
-- Answers `/waiting`, `/chats`, `/inbox`, and `/dashboard` on Telegram when you are away from the dashboard.
+- Answers `/waiting`, `/chats`, `/inbox`, `/curation`, `/curate`, and `/dashboard` on Telegram when you are away from the dashboard; `/curation` has buttons to switch Sources and curate.
 - Keeps the post link of every Listing. A post with no WhatsApp number becomes a Link-only Listing that you follow up by hand.
 
 ## How it works

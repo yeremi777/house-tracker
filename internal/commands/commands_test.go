@@ -304,7 +304,7 @@ func TestCurationButtonsSwitchSourcesAndCurateInPlace(t *testing.T) {
 	if got := buttons(shown); got != "Facebook: turn on=switch:facebook:on | Curate now=curate" {
 		t.Errorf("/curation buttons = %q, want facebook on and Curate now, nothing for maps", got)
 	}
-	if got := c.Press(ctx, "curate"); !strings.HasPrefix(got.Text, "Every source is off.") || !strings.Contains(got.Text, "Curation sources") || buttons(got) != buttons(shown) {
+	if got := c.Press(ctx, "curate"); !strings.HasPrefix(got.Text, "Every source is off. Turn one on below, then press Curate now.") || !strings.Contains(got.Text, "Curation sources") || buttons(got) != buttons(shown) {
 		t.Errorf("Curate now with every source off = %q with %q", got.Text, buttons(got))
 	}
 
@@ -314,6 +314,12 @@ func TestCurationButtonsSwitchSourcesAndCurateInPlace(t *testing.T) {
 	}
 	if again := c.Press(ctx, "switch:facebook:on"); again.Text != on.Text || buttons(again) != buttons(on) {
 		t.Errorf("an old turn-on button = %q, want the same message as before", again.Text)
+	}
+	if refreshed := c.Press(ctx, "refresh"); refreshed.Text != on.Text || buttons(refreshed) != buttons(on) {
+		t.Errorf("refresh = %q, want the panel as it is", refreshed.Text)
+	}
+	if gone := c.Press(ctx, "switch:instagram:on"); !strings.HasPrefix(gone.Text, "That button is out of date.\n\nCuration sources") {
+		t.Errorf("a button for a removed source = %q", gone.Text)
 	}
 	if refused := c.Press(ctx, "switch:maps:on"); !strings.HasPrefix(refused.Text, "maps cannot switch on: GOOGLE_PLACES_API_KEY is not set\n\nCuration sources") {
 		t.Errorf("a maps button = %q, want the refusal above the switches", refused.Text)
