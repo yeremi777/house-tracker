@@ -58,7 +58,7 @@ func setup(t *testing.T) (*tracker.Tracker, *tracker.Runner, *commands.Commands)
 		t.Fatal(err)
 	}
 	r, err := tracker.NewRunner(tr, nil, quiet{}, tracker.Policy{DailyCap: 20, GapMin: time.Minute, GapMax: time.Minute,
-		SendFrom: 8, SendUntil: 20, RemindEvery: 30 * time.Minute, RemindFrom: 8, RemindUntil: 21, PollInterval: time.Minute})
+		SendFrom: 8, SendUntil: 20, PollInterval: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}

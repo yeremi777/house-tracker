@@ -19,7 +19,6 @@ The tracker sends each Contact one Opener from your own WhatsApp number and tell
 - One Opener per number, ever. A number you already chat with never gets one.
 - A chat with a number that has no Listing, such as a friend, is never tracked.
 - At most 20 Openers a day, 1 to 3 minutes apart, from 08:00 to 20:00 WIB.
-- Reminders go out from 08:00 to 21:00 WIB only.
 - The tracker never marks a message as read, so your phone still shows replies as unread.
 - When WhatsApp logs the device out, the tracker sends an alert and stops.
 
@@ -30,4 +29,4 @@ make pair NUMBER=08xxxxxxxxxx   # once; enter the code on your phone
 make run
 ```
 
-Settings: `send` and `remind` in `config.json`. Why the tracker uses your personal number: [ADR 0001](../adr/0001-personal-number-linked-device.md).
+Settings: `send` in `config.json`. Why the tracker uses your personal number: [ADR 0001](../adr/0001-personal-number-linked-device.md).

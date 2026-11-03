@@ -268,8 +268,7 @@ type notifier struct{}
 func (notifier) Notify(context.Context, string) error { return nil }
 
 func policy() tracker.Policy {
-	return tracker.Policy{DailyCap: 20, GapMin: time.Minute, GapMax: 3 * time.Minute, SendFrom: 8, SendUntil: 20,
-		RemindEvery: 30 * time.Minute, RemindFrom: 8, RemindUntil: 21, PollInterval: 30 * time.Second}
+	return tracker.Policy{DailyCap: 20, GapMin: time.Minute, GapMax: 3 * time.Minute, SendFrom: 8, SendUntil: 20, PollInterval: 30 * time.Second}
 }
 
 func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price int64) {

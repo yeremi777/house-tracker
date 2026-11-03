@@ -10,11 +10,6 @@
     "until_hour": 20,
     "poll_interval": "30s"
   },
-  "remind": {
-    "every": "30m",
-    "from_hour": 8,
-    "until_hour": 21
-  },
   "dashboard": {
     "addresses": ["127.0.0.1:8080", "10.10.0.39:8080"],
     "budget": 1300000

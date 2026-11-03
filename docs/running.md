@@ -31,7 +31,7 @@ A Source without its keys shows as unavailable on the Curation page and in `/cur
 | Section | Sets |
 |---|---|
 | `database` | The SQLite file |
-| `send`, `remind` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval, reminder interval and window |
+| `send` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval |
 | `dashboard` | Addresses (loopback or private IPs, such as `127.0.0.1` and the VPN IP) and default Budget |
 | `curation.limits` | New posts read per Curation for each Source |
 | `curation.max_age` | The oldest post a Curation reads, such as `72h`; Facebook also fetches only posts newer than each group's last fetch |
