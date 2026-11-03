@@ -1,4 +1,4 @@
-package apify
+package social
 
 import (
 	"context"

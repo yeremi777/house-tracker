@@ -15,10 +15,10 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"house-tracker/internal/apify"
 	"house-tracker/internal/dashboard"
 	"house-tracker/internal/llm"
 	"house-tracker/internal/places"
+	"house-tracker/internal/social"
 	"house-tracker/internal/telegram"
 	"house-tracker/internal/tracker"
 	"house-tracker/internal/whatsapp"
@@ -188,31 +188,31 @@ func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 		return nil, nil, err
 	}
 	token := os.Getenv("APIFY_TOKEN")
-	if social("fb", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
-		groups := make([]apify.Group, len(cfg.Facebook.Groups))
+	if socialOn("fb", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
+		groups := make([]social.Group, len(cfg.Facebook.Groups))
 		for i, g := range cfg.Facebook.Groups {
 			houseType, err := tracker.ParseHouseType(g.HouseType)
 			if err != nil {
 				return nil, nil, fmt.Errorf("facebook group %s: %w", g.URL, err)
 			}
-			groups[i] = apify.Group{URL: g.URL, HouseType: houseType}
+			groups[i] = social.Group{URL: g.URL, HouseType: houseType}
 		}
-		fb, err := apify.NewFacebook("https://api.apify.com", token, groups, cfg.Facebook.PostsPerGroup)
+		fb, err := social.NewFacebook("https://api.apify.com", token, groups, cfg.Facebook.PostsPerGroup)
 		if err != nil {
 			return nil, nil, fmt.Errorf("fb source: %w", err)
 		}
 		sources = append(sources, fb)
 	}
-	if social("threads", len(cfg.Threads.Keywords) > 0, "threads.keywords", token, classifier) {
-		keywords := make([]apify.Keyword, len(cfg.Threads.Keywords))
+	if socialOn("threads", len(cfg.Threads.Keywords) > 0, "threads.keywords", token, classifier) {
+		keywords := make([]social.Keyword, len(cfg.Threads.Keywords))
 		for i, k := range cfg.Threads.Keywords {
 			houseType, err := tracker.ParseHouseType(k.HouseType)
 			if err != nil {
 				return nil, nil, fmt.Errorf("threads keyword %q: %w", k.Keyword, err)
 			}
-			keywords[i] = apify.Keyword{Text: k.Keyword, HouseType: houseType}
+			keywords[i] = social.Keyword{Text: k.Keyword, HouseType: houseType}
 		}
-		th, err := apify.NewThreads("https://api.apify.com", token, keywords, cfg.Threads.PostsPerKeyword)
+		th, err := social.NewThreads("https://api.apify.com", token, keywords, cfg.Threads.PostsPerKeyword)
 		if err != nil {
 			return nil, nil, fmt.Errorf("threads source: %w", err)
 		}
@@ -257,9 +257,9 @@ func postClassifier(cfg config) (tracker.Classifier, error) {
 	return c, nil
 }
 
-// social reports whether a social Source can run, logging why when it cannot:
+// socialOn reports whether a social Source can run, logging why when it cannot:
 // unread posts would only fill the Inbox unclassified, so it needs the classifier too.
-func social(name string, configured bool, setting, token string, classifier tracker.Classifier) bool {
+func socialOn(name string, configured bool, setting, token string, classifier tracker.Classifier) bool {
 	switch {
 	case !configured:
 		log.Printf("%s source off: no %s in the config", name, setting)

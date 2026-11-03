@@ -1,15 +1,15 @@
-package apify_test
+package social_test
 
 import (
 	"context"
 	"strings"
 	"testing"
 
-	"house-tracker/internal/apify"
+	"house-tracker/internal/social"
 	"house-tracker/internal/tracker"
 )
 
-var kostSearch = apify.Keyword{Text: "kost jakarta selatan", HouseType: tracker.Kost}
+var kostSearch = social.Keyword{Text: "kost jakarta selatan", HouseType: tracker.Kost}
 
 const threadsPosts = `[
   {"id": "401", "url": "https://threads.com/t/older", "created_at": "1793679000", "text": "kost tebet 1jt WA 0812"},
@@ -18,7 +18,7 @@ const threadsPosts = `[
 
 func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 	srv, calls := fakeApify(t, 200, threadsPosts)
-	th, err := apify.NewThreads(srv.URL, "apify_api_secret", []apify.Keyword{kostSearch}, 10)
+	th, err := social.NewThreads(srv.URL, "apify_api_secret", []social.Keyword{kostSearch}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +49,8 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 
 func TestThreadsPageRunsOneKeywordPerPage(t *testing.T) {
 	srv, calls := fakeApify(t, 200, `[{"id": "a", "text": "x"}]`, `[{"id": "b", "text": "y"}]`)
-	kontrakan := apify.Keyword{Text: "kontrakan jakarta selatan", HouseType: tracker.Kontrakan}
-	th, err := apify.NewThreads(srv.URL, "t", []apify.Keyword{kostSearch, kontrakan}, 5)
+	kontrakan := social.Keyword{Text: "kontrakan jakarta selatan", HouseType: tracker.Kontrakan}
+	th, err := social.NewThreads(srv.URL, "t", []social.Keyword{kostSearch, kontrakan}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestThreadsPageRunsOneKeywordPerPage(t *testing.T) {
 
 func TestThreadsPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 	srv, _ := fakeApify(t, 402, `{"error": {"type": "not-enough-usage-to-run-paid-actor", "message": "You have exceeded your free usage"}}`)
-	th, err := apify.NewThreads(srv.URL, "apify_api_secret", []apify.Keyword{kostSearch}, 5)
+	th, err := social.NewThreads(srv.URL, "apify_api_secret", []social.Keyword{kostSearch}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,16 +86,16 @@ func TestThreadsPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 func TestNewThreadsRefusesMissingSettings(t *testing.T) {
 	for name, args := range map[string]struct {
 		token    string
-		keywords []apify.Keyword
+		keywords []social.Keyword
 		posts    int
 	}{
-		"no token":      {"", []apify.Keyword{kostSearch}, 5},
+		"no token":      {"", []social.Keyword{kostSearch}, 5},
 		"no keywords":   {"t", nil, 5},
-		"no posts":      {"t", []apify.Keyword{kostSearch}, 0},
-		"empty keyword": {"t", []apify.Keyword{{HouseType: tracker.Kost}}, 5},
-		"no house type": {"t", []apify.Keyword{{Text: "kost"}}, 5},
+		"no posts":      {"t", []social.Keyword{kostSearch}, 0},
+		"empty keyword": {"t", []social.Keyword{{HouseType: tracker.Kost}}, 5},
+		"no house type": {"t", []social.Keyword{{Text: "kost"}}, 5},
 	} {
-		if _, err := apify.NewThreads("https://api.apify.com", args.token, args.keywords, args.posts); err == nil {
+		if _, err := social.NewThreads("https://api.apify.com", args.token, args.keywords, args.posts); err == nil {
 			t.Errorf("%s: NewThreads succeeded, want error", name)
 		}
 	}
