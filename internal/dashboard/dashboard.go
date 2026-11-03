@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -107,10 +108,46 @@ func (d *dashboard) fail(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
+// perPage is how many cards one section of the Inbox or Checked shows at a time.
+const perPage = 5
+
+// page is one page of a section: its items, where they sit among all of them, and links to the pages around it.
+type page[T any] struct {
+	Items              []T
+	Total, First, Last int
+	Prev, Next         string
+}
+
+// pageOf cuts items to the page that query names under key; a page past the end is the last page, and links keep every other query value.
+func pageOf[T any](items []T, query url.Values, key string) page[T] {
+	pages := max(1, (len(items)+perPage-1)/perPage)
+	n, err := strconv.Atoi(query.Get(key))
+	if err != nil || n < 1 {
+		n = 1
+	}
+	n = min(n, pages)
+	start, end := (n-1)*perPage, min(n*perPage, len(items))
+	link := func(to int) string {
+		q := maps.Clone(query)
+		q.Set(key, strconv.Itoa(to))
+		return "?" + q.Encode()
+	}
+	p := page[T]{Items: items[start:end], Total: len(items), First: start + 1, Last: end}
+	if n > 1 {
+		p.Prev = link(n - 1)
+	}
+	if n < pages {
+		p.Next = link(n + 1)
+	}
+	return p
+}
+
 type inboxPage struct {
-	Budget int64
-	Inbox  tracker.Inbox
-	Errors []string
+	Budget       int64
+	InBudget     page[tracker.InboxEntry]
+	UnknownPrice page[tracker.InboxEntry]
+	LinkOnly     page[tracker.Listing]
+	Errors       []string
 }
 
 func (d *dashboard) inbox(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +173,14 @@ func (d *dashboard) showInbox(w http.ResponseWriter, r *http.Request, budget int
 	if len(problems) > 0 {
 		status = http.StatusBadRequest
 	}
-	d.render(w, status, "inbox", inboxPage{Budget: budget, Inbox: in, Errors: problems})
+	q := r.URL.Query()
+	d.render(w, status, "inbox", inboxPage{
+		Budget:       budget,
+		InBudget:     pageOf(in.InBudget, q, "in_budget"),
+		UnknownPrice: pageOf(in.UnknownPrice, q, "unknown_price"),
+		LinkOnly:     pageOf(in.LinkOnly, q, "link_only"),
+		Errors:       problems,
+	})
 }
 
 // eachPhone applies act to every selected Inbox number.
@@ -184,7 +228,8 @@ func (d *dashboard) markDone(w http.ResponseWriter, r *http.Request) {
 }
 
 type checkedPage struct {
-	Checked tracker.Checked
+	Skipped page[tracker.InboxEntry]
+	Done    page[tracker.Listing]
 	Errors  []string
 }
 
@@ -202,7 +247,8 @@ func (d *dashboard) showChecked(w http.ResponseWriter, r *http.Request, problems
 	if len(problems) > 0 {
 		status = http.StatusBadRequest
 	}
-	d.render(w, status, "checked", checkedPage{Checked: c, Errors: problems})
+	q := r.URL.Query()
+	d.render(w, status, "checked", checkedPage{Skipped: pageOf(c.Skipped, q, "checked_skipped"), Done: pageOf(c.Done, q, "checked_done"), Errors: problems})
 }
 
 func (d *dashboard) undo(w http.ResponseWriter, r *http.Request) {

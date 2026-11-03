@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"fmt"
 	"html"
 	"io"
 	"net"
@@ -568,4 +569,50 @@ func TestASwitchFromTelegramReachesTheCurationPageLive(t *testing.T) {
 		}
 	}
 	t.Fatalf("no change event after the switch: %v", lines.Err())
+}
+
+func TestInboxSectionsShowFiveCardsAPage(t *testing.T) {
+	_, srv := setup(t)
+	for i := range 7 {
+		addManual(t, srv, fmt.Sprintf("08111111110%d", i), "kost", "1000000")
+	}
+	addManual(t, srv, "082222222222", "kost", "")
+	count := func(html string) int { return strings.Count(html, `name="phone"`) }
+
+	first := get(t, srv, "/?budget=1300000")
+	inBudget := section(first, "in-budget")
+	if count(inBudget) != 5 || !strings.Contains(inBudget, "In budget (7)") || !strings.Contains(inBudget, "1–5 of 7") {
+		t.Errorf("first page of in budget shows %d numbers:\n%s", count(inBudget), inBudget)
+	}
+	next := regexp.MustCompile(`href="(\?[^"]*in_budget=2[^"]*)">Next`).FindStringSubmatch(inBudget)
+	if next == nil {
+		t.Fatalf("no Next link in:\n%s", inBudget)
+	}
+	if !strings.Contains(next[1], "budget=1300000") {
+		t.Errorf("Next link %q drops the budget", next[1])
+	}
+	if count(section(first, "unknown-price")) != 1 {
+		t.Error("price unknown lost its number")
+	}
+
+	second := section(get(t, srv, "/"+html.UnescapeString(next[1])), "in-budget")
+	if count(second) != 2 || !strings.Contains(second, "6–7 of 7") || !strings.Contains(second, ">‹ Previous<") || strings.Contains(second, ">Next ›<") {
+		t.Errorf("second page of in budget:\n%s", second)
+	}
+	if past := section(get(t, srv, "/?in_budget=9"), "in-budget"); count(past) != 2 {
+		t.Errorf("a page past the end shows %d numbers, want the last page's 2", count(past))
+	}
+}
+
+func TestCheckedSectionsShowFiveCardsAPage(t *testing.T) {
+	_, srv := setup(t)
+	for i := range 6 {
+		phone := fmt.Sprintf("08111111110%d", i)
+		addManual(t, srv, phone, "kost", "")
+		post(t, srv, "/skip", url.Values{"phone": {"+62" + phone[1:]}})
+	}
+	skipped := section(get(t, srv, "/checked"), "skipped")
+	if n := strings.Count(skipped, `name="phone"`); n != 5 || !strings.Contains(skipped, "Skipped numbers (6)") || !strings.Contains(skipped, "checked_skipped=2") {
+		t.Errorf("first page of skipped shows %d numbers:\n%s", n, skipped)
+	}
 }

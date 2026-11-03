@@ -40,7 +40,8 @@ h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600
 .cards > p { grid-column: 1 / -1; margin: 0; }
 .list > p { margin: 0; }
 form.card { max-width: 640px; padding: 4px 20px 20px; }
-.cards.fill { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.pager { display: flex; gap: 16px; align-items: center; margin-top: 10px; font-size: 14px; }
+.pager a { text-decoration: none; font-weight: 600; }
 p { max-width: 75ch; }
 .note { max-width: 90ch; }
 .note.clamped { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -134,6 +135,8 @@ new EventSource("/events").addEventListener("change", async () => {
 
 {{define "listing"}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener">open post</a>{{end}}{{if .Note}}<div class="muted note">{{.Note}}</div>{{end}}</div>{{end}}
 
+{{define "pager"}}{{if or .Prev .Next}}<div class="pager"><span class="muted">{{.First}}–{{.Last}} of {{.Total}}</span>{{if .Prev}}<a href="{{.Prev}}">‹ Previous</a>{{end}}{{if .Next}}<a href="{{.Next}}">Next ›</a>{{end}}</div>{{end}}{{end}}
+
 {{define "entries"}}<div class="list">{{range .}}
 <div class="card row">
   <input type="checkbox" name="phone" value="{{.Phone}}" id="p{{.Phone}}" aria-label="Approve {{.Phone}}">
@@ -158,18 +161,19 @@ new EventSource("/events").addEventListener("change", async () => {
   <p id="live" class="muted">New listings arrived. <a href="">Reload</a> to see them.</p>
   <form method="post" action="/approve">
     <input type="hidden" name="budget" value="{{.Budget}}">
-    <section id="in-budget"><h2>In budget</h2>{{template "entries" .Inbox.InBudget}}</section>
-    <section id="unknown-price"><h2>Price unknown</h2>{{template "entries" .Inbox.UnknownPrice}}</section>
+    <section id="in-budget"><h2>In budget ({{.InBudget.Total}})</h2>{{template "entries" .InBudget.Items}}{{template "pager" .InBudget}}</section>
+    <section id="unknown-price"><h2>Price unknown ({{.UnknownPrice.Total}})</h2>{{template "entries" .UnknownPrice.Items}}{{template "pager" .UnknownPrice}}</section>
     <div class="actions"><button type="submit">Queue selected</button> <button type="submit" class="secondary" formaction="/skip">Skip selected</button><p class="muted">Openers go out 08:00–20:00 WIB under the daily cap. Skipped numbers move to Checked.</p></div>
   </form>
-  <section id="link-only"><h2>No WhatsApp number</h2>
+  <section id="link-only"><h2>No WhatsApp number ({{.LinkOnly.Total}})</h2>
     <p class="muted">Follow these up yourself through the post, then mark them done.</p>
-    <div class="list">{{range .Inbox.LinkOnly}}
+    <div class="list">{{range .LinkOnly.Items}}
     <div class="card row">
       <div class="grow">{{template "listing" .}}</div>
       <form method="post" action="/link-only/{{.ID}}/done"><input type="hidden" name="budget" value="{{$.Budget}}"><button type="submit">Done</button></form>
     </div>
     {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
+    {{template "pager" .LinkOnly}}
   </section>
 </main>
 <script>
@@ -186,8 +190,8 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   <p class="muted">Numbers you skipped and posts you marked done. Undo puts one back in the Inbox. Numbers you chat with are in <a href="/conversations">Conversations</a>.</p>
   {{range .Errors}}<p class="error">{{.}}</p>{{end}}
   <form method="post" action="/checked/delete">
-    <section id="skipped"><h2>Skipped numbers</h2>
-    <div class="list">{{range .Checked.Skipped}}
+    <section id="skipped"><h2>Skipped numbers ({{.Skipped.Total}})</h2>
+    <div class="list">{{range .Skipped.Items}}
     <div class="card row">
       <input type="checkbox" name="phone" value="{{.Phone}}" id="s{{.Phone}}" aria-label="Select {{.Phone}}">
       <div class="grow">
@@ -197,17 +201,19 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
       <button type="submit" class="secondary" formaction="/checked/undo" name="unskip" value="{{.Phone}}">Undo</button>
     </div>
     {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
+    {{template "pager" .Skipped}}
     </section>
-    <section id="done"><h2>Done, no WhatsApp number</h2>
-    <div class="list">{{range .Checked.Done}}
+    <section id="done"><h2>Done, no WhatsApp number ({{.Done.Total}})</h2>
+    <div class="list">{{range .Done.Items}}
     <div class="card row">
       <input type="checkbox" name="listing" value="{{.ID}}" aria-label="Select this post">
       <div class="grow">{{template "listing" .}}</div>
       <button type="submit" class="secondary" formaction="/checked/undo" name="reopen" value="{{.ID}}">Undo</button>
     </div>
     {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
+    {{template "pager" .Done}}
     </section>
-    {{if or .Checked.Skipped .Checked.Done}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button><p class="muted">Removes the selected numbers and posts for good. This can't be undone, and they never come back to the Inbox.</p></div>{{end}}
+    {{if or .Skipped.Items .Done.Items}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button><p class="muted">Removes the selected numbers and posts for good. This can't be undone, and they never come back to the Inbox.</p></div>{{end}}
   </form>
 </main>
 </body>
@@ -221,7 +227,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   <p class="muted">Nothing is fetched until you press Curate now. Only the Sources that are on take part, and Telegram gets a summary when the Curation ends.</p>
   {{range .Errors}}<p class="error">{{.}}</p>{{end}}
   <section id="sources"><h2>Sources</h2>
-  <div class="cards fill">
+  <div class="list">
   {{range .Sources}}
   <div class="card row source">
     <div class="grow">

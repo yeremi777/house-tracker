@@ -19,8 +19,9 @@ The operator changes Source switches and starts a Curation from Telegram by pres
 
 ### Dashboard
 - AC-6: The brand "House Tracker" on every page links to the Inbox.
-- AC-7: Every page fills the width beside the sidebar. The Inbox and Checked show one full-width card per row, because their posts differ in length; the Conversations list and the Curation Sources fill as many columns as fit, one on a phone; a conversation's messages fill the width; the Add listing form sits in a card of form width.
+- AC-7: Every page fills the width beside the sidebar. The Inbox, Checked, and the Curation Sources show one full-width card per row; the Conversations list fills as many columns as fit, one on a phone; a conversation's messages fill the width; the Add listing form sits in a card of form width.
 - AC-8: Post text longer than four lines is cut to four lines with a Show more control that reveals the rest.
+- AC-10: Each Inbox section (In budget, Price unknown, No WhatsApp number) and each Checked section (Skipped numbers, Done) shows five cards a page, with its total in the heading and Previous and Next links; paging one section keeps the Budget and the other sections' pages, and a page past the end shows the last page.
 - AC-9: The pages read well at 2000px, 1280px, and 390px wide; judged by `rubric`.
 
 ## Verification
