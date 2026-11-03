@@ -10,7 +10,7 @@ House Tracker is a single-operator service that runs on the operator's laptop. I
 - **places**: Google Maps as a Source of Listings.
 - **llm**: reads posts into Classifications through an OpenAI-compatible endpoint.
 - **telegram**: delivers alerts to the operator's chat and reads commands from it.
-- **commands**: answers the operator's chat commands from tracker state, including the Source switches and Curate now.
+- **commands**: answers the operator's chat commands from tracker state, including the Source switches, Curate now, a confirmed Queue from the Inbox, and the step-by-step Add listing form.
 - **dashboard**: the web page over the Inbox, Checked, Curation, the Queue, and conversations.
 - **cmd/tracker**: settings, credentials, and wiring.
 

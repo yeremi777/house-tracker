@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yeremi777/house-tracker/internal/telegram"
@@ -31,6 +32,9 @@ type Commands struct {
 	curator   *tracker.Curator
 	budget    int64
 	dashboard []DashboardLink
+
+	mu   sync.Mutex
+	form *addForm
 }
 
 const shown = 5
@@ -42,6 +46,7 @@ var menu = []MenuItem{
 	{"chats", "Latest contacts and their state"},
 	{"inbox", "Listings waiting for approval, with post links"},
 	{"curation", "Source switches, Curate now, and the last curation; /curation <source> on|off changes one"},
+	{"add", "Add a listing you found yourself, step by step"},
 	{"dashboard", "Dashboard links for the local machine and the VPN"},
 	{"help", "List the commands"},
 }
@@ -70,8 +75,11 @@ func (c *Commands) dashboardLinks() string {
 
 func (c *Commands) Menu() []MenuItem { return menu }
 
-// Answer replies to one message; anything that is not a known command gets the command list.
+// Answer replies to one message: an answer to the open /add form, or a command; anything else gets the command list.
+// A command ends an open form.
 func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	var (
 		command string
 		args    []string
@@ -80,6 +88,22 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 		command, _, _ = strings.Cut(fields[0], "@")
 		args = fields[1:]
 	}
+	if c.form != nil && !strings.HasPrefix(command, "/") {
+		return c.fill(ctx, strings.TrimSpace(text))
+	}
+	if command == "/add" {
+		c.form = &addForm{step: stepNumber}
+		return c.form.prompt("")
+	}
+	reply := c.answer(ctx, command, args)
+	if c.form != nil {
+		c.form = nil
+		reply.Text = "Add listing cancelled.\n\n" + reply.Text
+	}
+	return reply
+}
+
+func (c *Commands) answer(ctx context.Context, command string, args []string) telegram.Reply {
 	var (
 		reply string
 		err   error
@@ -260,8 +284,12 @@ func (c *Commands) switchSource(ctx context.Context, args []string) string {
 
 // Press answers a tap on a button under a reply with that reply as it now is, below what the tap did.
 func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	action, rest, _ := strings.Cut(data, ":")
 	switch {
+	case action == "add":
+		return c.pressAdd(ctx, rest)
 	case action == "queue", action == "yes", data == "inbox":
 		return c.pressInbox(ctx, action, rest)
 	}

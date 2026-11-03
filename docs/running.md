@@ -52,7 +52,7 @@ A Source without its keys shows as unavailable on the Curation page and in `/cur
    - **Inbox**: tick the numbers to message and press **Queue selected**. For the Link-only Listings under No WhatsApp number, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.
    - **Add listing**: a number you found yourself goes to the Inbox. `./tracker send <number> <kost|kontrakan>` queues it directly, after `make build`.
-5. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot.
+5. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot. Under `/inbox`, **Queue** asks first, then queues the number. `/add` adds a number you found yourself, step by step.
 6. Stop with Ctrl+C. The Queue keeps its Contacts until the next run.
 
 Only a Curation spends Apify credit, and only for the Sources switched on. To read fewer posts per Curation, lower `curation.limits` in `config.json`.
