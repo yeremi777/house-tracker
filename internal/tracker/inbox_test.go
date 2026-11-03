@@ -10,7 +10,7 @@ import (
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
-func (h *harness) list(t *testing.T, raw string, ht tracker.HouseType, price *tracker.Price) tracker.Phone {
+func (h *harness) list(t *testing.T, raw string, ht tracker.HouseType, price int64) tracker.Phone {
 	t.Helper()
 	p := phone(t, raw)
 	if err := h.tracker.AddListing(context.Background(), tracker.Listing{Phone: p, Source: "manual", HouseType: ht, Price: price}); err != nil {
@@ -35,16 +35,14 @@ func (h *harness) inbox(t *testing.T, budget int64) (inBudget, unknown []string)
 	return inBudget, unknown
 }
 
-func single(rupiah int64) *tracker.Price { return &tracker.Price{Min: rupiah} }
-
 func TestInboxSortsByBudgetAndHidesWhatCostsMore(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	a := h.list(t, "081111111111", tracker.Kost, single(1_200_000))
-	b := h.list(t, "082222222222", tracker.Kost, nil)
-	c := h.list(t, "083333333333", tracker.Kost, single(1_500_000))
-	d := h.list(t, "084444444444", tracker.Kost, &tracker.Price{Min: 1_000_000, Max: 1_500_000})
-	e := h.list(t, "085555555555", tracker.Kontrakan, single(2_000_000))
-	h.list(t, "085555555555", tracker.Kost, nil)
+	a := h.list(t, "081111111111", tracker.Kost, 1_200_000)
+	b := h.list(t, "082222222222", tracker.Kost, 0)
+	c := h.list(t, "083333333333", tracker.Kost, 1_500_000)
+	d := h.list(t, "084444444444", tracker.Kost, 1_000_000)
+	e := h.list(t, "085555555555", tracker.Kontrakan, 2_000_000)
+	h.list(t, "085555555555", tracker.Kost, 0)
 
 	inBudget, unknown := h.inbox(t, 1_300_000)
 	if want := []string{d.String(), a.String()}; !slices.Equal(inBudget, want) {
@@ -62,8 +60,8 @@ func TestInboxSortsByBudgetAndHidesWhatCostsMore(t *testing.T) {
 
 func TestApproveMovesANumberFromTheInboxToTheQueue(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	p := h.list(t, "081234567890", tracker.Kontrakan, single(1_200_000))
-	h.list(t, "081234567890", tracker.Kost, single(1_100_000))
+	p := h.list(t, "081234567890", tracker.Kontrakan, 1_200_000)
+	h.list(t, "081234567890", tracker.Kost, 1_100_000)
 	ctx := context.Background()
 
 	if err := h.tracker.Approve(ctx, p); err != nil {
@@ -84,7 +82,7 @@ func TestApproveMovesANumberFromTheInboxToTheQueue(t *testing.T) {
 func TestApproveRefusesNumbersOutsideTheInbox(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
 	ctx := context.Background()
-	friend := h.list(t, "081234567890", tracker.Kost, single(1_000_000))
+	friend := h.list(t, "081234567890", tracker.Kost, 1_000_000)
 	if err := h.tracker.RecordKnownChats(ctx, []tracker.Phone{friend}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +102,10 @@ func TestAddListingRefusesIncompleteListings(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
 	p := phone(t, "081234567890")
 	for name, l := range map[string]tracker.Listing{
-		"zero phone":      {Source: "manual", HouseType: tracker.Kost},
-		"no source":       {Phone: p, HouseType: tracker.Kost},
-		"no house type":   {Phone: p, Source: "manual"},
-		"zero price":      {Phone: p, Source: "manual", HouseType: tracker.Kost, Price: &tracker.Price{}},
-		"range below min": {Phone: p, Source: "manual", HouseType: tracker.Kost, Price: &tracker.Price{Min: 1_500_000, Max: 1_000_000}},
+		"zero phone":     {Source: "manual", HouseType: tracker.Kost},
+		"no source":      {Phone: p, HouseType: tracker.Kost},
+		"no house type":  {Phone: p, Source: "manual"},
+		"negative price": {Phone: p, Source: "manual", HouseType: tracker.Kost, Price: -1},
 	} {
 		if err := h.tracker.AddListing(context.Background(), l); err == nil {
 			t.Errorf("%s: AddListing succeeded, want error", name)

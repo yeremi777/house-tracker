@@ -13,17 +13,15 @@ import (
 
 var ErrNotInInbox = errors.New("number has no listing waiting in the inbox")
 
-// Price is a monthly rent in rupiah; Max is zero for a single price.
-type Price struct {
-	Min, Max int64
-}
-
-// Listing is one advertised rental found on a Source.
+// Listing is one advertised rental found on a Source. A zero Phone makes it a Link-only Listing,
+// followed up by hand through URL. Price is the monthly rent in rupiah, 0 when unknown;
+// for a range it is the lower end. ID is set on Listings read back from the tracker.
 type Listing struct {
+	ID           int64
 	Phone        Phone
 	Source       string
 	HouseType    HouseType
-	Price        *Price
+	Price        int64
 	Area         string
 	Note         string
 	URL          string
@@ -36,16 +34,10 @@ type InboxEntry struct {
 	Listings []Listing
 }
 
-// LinkOnlyListing is a Listing without a WhatsApp number, followed up by hand through its post link.
-type LinkOnlyListing struct {
-	ID int64
-	Listing
-}
-
 type Inbox struct {
 	InBudget     []InboxEntry
 	UnknownPrice []InboxEntry
-	LinkOnly     []LinkOnlyListing
+	LinkOnly     []Listing
 }
 
 type Status string
@@ -70,7 +62,7 @@ type ContactSummary struct {
 
 // AddListing records a Listing; its number shows in the Inbox until approved.
 func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
-	if err := insertListing(ctx, t.db, l, t.clock.Now()); err != nil {
+	if err := insertListing(ctx, t.db, l, "", t.clock.Now()); err != nil {
 		return err
 	}
 	t.publish(l.Phone)
@@ -81,27 +73,28 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func insertListing(ctx context.Context, db execer, l Listing, now time.Time) error {
+// insertListing stores l; externalID is the Source's post id, empty for a Listing added by hand.
+func insertListing(ctx context.Context, db execer, l Listing, externalID string, now time.Time) error {
 	switch {
-	case l.Phone == (Phone{}):
-		return ErrInvalidPhone
+	case l.Phone == (Phone{}) && l.URL == "":
+		return fmt.Errorf("%w: a listing needs a number or a post link", ErrInvalidPhone)
 	case l.Source == "":
 		return errors.New("listing source is required")
 	case l.HouseType == (HouseType{}):
 		return errors.New("listing house type is required")
-	case l.Price != nil && (l.Price.Min <= 0 || (l.Price.Max != 0 && l.Price.Max < l.Price.Min)):
-		return fmt.Errorf("listing price %+v must be positive with max at or above min", *l.Price)
-	}
-	var priceMin, priceMax sql.NullInt64
-	if l.Price != nil {
-		priceMin = sql.NullInt64{Int64: l.Price.Min, Valid: true}
-		priceMax = sql.NullInt64{Int64: l.Price.Max, Valid: l.Price.Max != 0}
+	case l.Price < 0:
+		return fmt.Errorf("listing price %d must not be negative", l.Price)
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO listing (phone, source, house_type, price_min, price_max, area, note, url, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		l.Phone.e164, l.Source, l.HouseType.name, priceMin, priceMax, l.Area, l.Note, l.URL, now.UnixMilli())
+		`INSERT INTO listing (phone, source, external_id, house_type, price, area, note, url, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sql.NullString{String: l.Phone.e164, Valid: l.Phone != (Phone{})},
+		l.Source,
+		sql.NullString{String: externalID, Valid: externalID != ""},
+		l.HouseType.name,
+		sql.NullInt64{Int64: l.Price, Valid: l.Price > 0},
+		l.Area, l.Note, l.URL, now.UnixMilli())
 	if err != nil {
-		return fmt.Errorf("add listing for %s: %w", l.Phone, err)
+		return fmt.Errorf("add listing from %s: %w", l.Source, err)
 	}
 	return nil
 }
@@ -150,10 +143,10 @@ func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 		return Inbox{}, errors.New("budget must be positive")
 	}
 	rows, err := t.db.QueryContext(ctx, `
-		SELECT phone, source, house_type, price_min, price_max, area, note, url, discovered_at
+		SELECT `+listingColumns+`
 		FROM listing
-		WHERE phone NOT IN (SELECT phone FROM contact) AND phone NOT IN (SELECT phone FROM known_chat)
-		ORDER BY phone, price_min IS NULL, price_min, discovered_at DESC, id`)
+		WHERE phone IS NOT NULL AND phone NOT IN (SELECT phone FROM contact) AND phone NOT IN (SELECT phone FROM known_chat)
+		ORDER BY phone, price IS NULL, price, discovered_at DESC, id`)
 	if err != nil {
 		return Inbox{}, fmt.Errorf("read inbox: %w", err)
 	}
@@ -176,9 +169,9 @@ func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 	for _, e := range entries {
 		cheapest := e.Listings[0].Price
 		switch {
-		case cheapest != nil && cheapest.Min <= budget:
+		case cheapest > 0 && cheapest <= budget:
 			in.InBudget = append(in.InBudget, e)
-		case slices.ContainsFunc(e.Listings, func(l Listing) bool { return l.Price == nil }):
+		case slices.ContainsFunc(e.Listings, func(l Listing) bool { return l.Price == 0 }):
 			in.UnknownPrice = append(in.UnknownPrice, e)
 		}
 	}
@@ -186,7 +179,7 @@ func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 		return Inbox{}, err
 	}
 	slices.SortStableFunc(in.InBudget, func(a, b InboxEntry) int {
-		return cmp.Compare(a.Listings[0].Price.Min, b.Listings[0].Price.Min)
+		return cmp.Compare(a.Listings[0].Price, b.Listings[0].Price)
 	})
 	slices.SortStableFunc(in.UnknownPrice, func(a, b InboxEntry) int {
 		return latest(b).Compare(latest(a))
@@ -204,24 +197,27 @@ func latest(e InboxEntry) time.Time {
 	return at
 }
 
+const listingColumns = "id, phone, source, house_type, price, area, note, url, discovered_at"
+
+// scanListing reads one row selected with listingColumns.
 func scanListing(rows *sql.Rows) (Listing, error) {
 	var (
-		l                  Listing
-		houseType          string
-		priceMin, priceMax sql.NullInt64
-		discoveredMs       int64
+		l            Listing
+		phone        sql.NullString
+		houseType    string
+		price        sql.NullInt64
+		discoveredMs int64
 	)
-	if err := rows.Scan(&l.Phone.e164, &l.Source, &houseType, &priceMin, &priceMax, &l.Area, &l.Note, &l.URL, &discoveredMs); err != nil {
+	if err := rows.Scan(&l.ID, &phone, &l.Source, &houseType, &price, &l.Area, &l.Note, &l.URL, &discoveredMs); err != nil {
 		return Listing{}, err
 	}
 	ht, err := ParseHouseType(houseType)
 	if err != nil {
 		return Listing{}, err
 	}
+	l.Phone.e164 = phone.String
 	l.HouseType = ht
-	if priceMin.Valid {
-		l.Price = &Price{Min: priceMin.Int64, Max: priceMax.Int64}
-	}
+	l.Price = price.Int64
 	l.DiscoveredAt = time.UnixMilli(discoveredMs)
 	return l, nil
 }
@@ -277,34 +273,22 @@ func (t *Tracker) Changes() (changes <-chan Phone, stop func()) {
 }
 
 // linkOnlyInBudget lists the open Link-only Listings at or under budget, cheapest first, then the unpriced ones, newest first.
-func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]LinkOnlyListing, error) {
+func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]Listing, error) {
 	rows, err := t.db.QueryContext(ctx, `
-		SELECT id, source, house_type, price_min, price_max, area, note, url, discovered_at
-		FROM link_listing
-		WHERE done_at IS NULL AND (price_min IS NULL OR price_min <= ?)
-		ORDER BY price_min IS NULL, price_min, discovered_at DESC, id DESC`, budget)
+		SELECT `+listingColumns+`
+		FROM listing
+		WHERE phone IS NULL AND done_at IS NULL AND (price IS NULL OR price <= ?)
+		ORDER BY price IS NULL, price, discovered_at DESC, id DESC`, budget)
 	if err != nil {
 		return nil, fmt.Errorf("read link-only listings: %w", err)
 	}
 	defer rows.Close()
-	var listings []LinkOnlyListing
+	var listings []Listing
 	for rows.Next() {
-		var (
-			l                  LinkOnlyListing
-			houseType          string
-			priceMin, priceMax sql.NullInt64
-			discoveredMs       int64
-		)
-		if err := rows.Scan(&l.ID, &l.Source, &houseType, &priceMin, &priceMax, &l.Area, &l.Note, &l.URL, &discoveredMs); err != nil {
+		l, err := scanListing(rows)
+		if err != nil {
 			return nil, err
 		}
-		if l.HouseType, err = ParseHouseType(houseType); err != nil {
-			return nil, err
-		}
-		if priceMin.Valid {
-			l.Price = &Price{Min: priceMin.Int64, Max: priceMax.Int64}
-		}
-		l.DiscoveredAt = time.UnixMilli(discoveredMs)
 		listings = append(listings, l)
 	}
 	return listings, rows.Err()
@@ -312,7 +296,7 @@ func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]LinkOnl
 
 // MarkDone takes a Link-only Listing out of the Inbox once the operator has followed it up.
 func (t *Tracker) MarkDone(ctx context.Context, id int64) error {
-	res, err := t.db.ExecContext(ctx, `UPDATE link_listing SET done_at = ? WHERE id = ? AND done_at IS NULL`, t.clock.Now().UnixMilli(), id)
+	res, err := t.db.ExecContext(ctx, `UPDATE listing SET done_at = ? WHERE id = ? AND phone IS NULL AND done_at IS NULL`, t.clock.Now().UnixMilli(), id)
 	if err != nil {
 		return fmt.Errorf("mark link-only listing %d done: %w", id, err)
 	}

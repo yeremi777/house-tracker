@@ -129,7 +129,7 @@ func (c *Commands) inbox(ctx context.Context) (string, error) {
 	if len(in.LinkOnly) > 0 {
 		b.WriteString("\n\nWithout WhatsApp (follow up through the post):")
 		for _, l := range in.LinkOnly[:min(len(in.LinkOnly), shown)] {
-			fmt.Fprintf(&b, "\n- %s", line(l.Listing, ""))
+			fmt.Fprintf(&b, "\n- %s", line(l, ""))
 		}
 	}
 	fmt.Fprintf(&b, "\n\nApprove on the dashboard: %s", c.dashboardURL)
@@ -139,8 +139,8 @@ func (c *Commands) inbox(ctx context.Context) (string, error) {
 // line is one Listing as "price · type · area · number link", leaving out what it does not have.
 func line(l tracker.Listing, phone string) string {
 	parts := []string{"price unknown"}
-	if l.Price != nil {
-		parts[0] = "Rp " + rupiah(l.Price.Min)
+	if l.Price > 0 {
+		parts[0] = "Rp " + rupiah(l.Price)
 	}
 	parts = append(parts, l.HouseType.String())
 	for _, part := range []string{l.Area, phone} {

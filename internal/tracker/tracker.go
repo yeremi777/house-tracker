@@ -102,7 +102,7 @@ func (t *Tracker) Conversation(ctx context.Context, phone Phone) (Conversation, 
 		return Conversation{}, fmt.Errorf("look up contact %s: %w", phone, err)
 	}
 	listings, err := t.db.QueryContext(ctx,
-		`SELECT phone, source, house_type, price_min, price_max, area, note, url, discovered_at FROM listing WHERE phone = ? ORDER BY discovered_at, id`, phone.e164)
+		`SELECT `+listingColumns+` FROM listing WHERE phone = ? ORDER BY discovered_at, id`, phone.e164)
 	if err != nil {
 		return Conversation{}, fmt.Errorf("read listings of %s: %w", phone, err)
 	}

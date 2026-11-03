@@ -64,7 +64,7 @@ func TestOffersWithoutANumberBecomeLinkOnlyListings(t *testing.T) {
 		if strings.Contains(p.Text, "cari") {
 			return tracker.Classification{Kind: tracker.KindSeeker}
 		}
-		return tracker.Classification{Kind: tracker.KindOffer, Price: &tracker.Price{Min: 2_250_000}, Area: "Kuningan"}
+		return tracker.Classification{Kind: tracker.KindOffer, Price: 2_250_000, Area: "Kuningan"}
 	}}
 	changes, stop := h.tracker.Changes()
 	defer stop()
@@ -85,7 +85,7 @@ func TestOffersWithoutANumberBecomeLinkOnlyListings(t *testing.T) {
 		t.Fatalf("inbox = %+v, want one link-only listing and no numbers", in)
 	}
 	l := in.LinkOnly[0]
-	if l.URL != "https://facebook.com/offer" || l.Area != "Kuningan" || l.Price.Min != 2_250_000 || l.Source != "fb" || l.HouseType != tracker.Kost || l.ID == 0 {
+	if l.URL != "https://facebook.com/offer" || l.Area != "Kuningan" || l.Price != 2_250_000 || l.Source != "fb" || l.HouseType != tracker.Kost || l.ID == 0 {
 		t.Errorf("link-only listing = %+v", l)
 	}
 	select {
@@ -95,7 +95,7 @@ func TestOffersWithoutANumberBecomeLinkOnlyListings(t *testing.T) {
 	}
 }
 
-func TestPostsWithPhonesGoToTheClassifierTenAtATime(t *testing.T) {
+func TestPostsGoToTheClassifierFiveAtATime(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
 	var items []tracker.SourceItem
 	for n := range 23 {
@@ -105,8 +105,8 @@ func TestPostsWithPhonesGoToTheClassifierTenAtATime(t *testing.T) {
 
 	report := h.curateWith(t, items, c)
 
-	if !slices.Equal(c.batches, []int{10, 10, 3}) || report.Listings != 23 {
-		t.Errorf("batches = %v, listings = %d; want 10, 10, 3 and 23", c.batches, report.Listings)
+	if !slices.Equal(c.batches, []int{5, 5, 5, 5, 3}) || report.Listings != 23 {
+		t.Errorf("batches = %v, listings = %d; want 5, 5, 5, 5, 3 and 23", c.batches, report.Listings)
 	}
 }
 
@@ -120,7 +120,7 @@ func TestOffersBecomeListingsAndSeekerPostsAreDropped(t *testing.T) {
 		case strings.Contains(p.Text, "jual motor"):
 			return tracker.Classification{Kind: tracker.KindOther}
 		}
-		return tracker.Classification{Kind: tracker.KindOffer, HouseType: tracker.Kontrakan, Price: &tracker.Price{Min: 1_300_000}, Area: "Tebet", OwnerPhone: owner}
+		return tracker.Classification{Kind: tracker.KindOffer, HouseType: tracker.Kontrakan, Price: 1_300_000, Area: "Tebet", OwnerPhone: owner}
 	}}
 	items := []tracker.SourceItem{
 		textItem("offer", "kontrakan 2 kamar tebet 1,3jt/bln. admin 0812-1111-2222, pemilik 0857 1234 5678"),
@@ -139,7 +139,7 @@ func TestOffersBecomeListingsAndSeekerPostsAreDropped(t *testing.T) {
 		t.Fatalf("inbox = %+v, want only the offer", in)
 	}
 	l := in.InBudget[0].Listings[0]
-	if l.Phone != owner || l.HouseType != tracker.Kontrakan || l.Price.Min != 1_300_000 || l.Area != "Tebet" || l.URL != "https://facebook.com/offer" || l.Source != "fb" {
+	if l.Phone != owner || l.HouseType != tracker.Kontrakan || l.Price != 1_300_000 || l.Area != "Tebet" || l.URL != "https://facebook.com/offer" || l.Source != "fb" {
 		t.Errorf("listing = %+v, want the owner's number with the classified fields", l)
 	}
 	if first.New != 3 || first.Listings != 1 || second.New != 0 || len(c.batches) != 1 {
@@ -209,7 +209,7 @@ func TestPhonesAreFoundInTheWaysPostsWriteThem(t *testing.T) {
 
 func TestLinkOnlyListingsFollowTheBudgetUntilDone(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	prices := map[string]*tracker.Price{"cheap": {Min: 1_000_000}, "dear": {Min: 3_000_000}, "unpriced": nil}
+	prices := map[string]int64{"cheap": 1_000_000, "dear": 3_000_000, "unpriced": 0}
 	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
 		return tracker.Classification{Kind: tracker.KindOffer, Price: prices[strings.Fields(p.Text)[0]]}
 	}}

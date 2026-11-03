@@ -107,9 +107,9 @@ func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
 		{ID: "c", Post: &tracker.Post{Text: "dmonly kosan kuningan dm ya", URL: "https://threads.com/t/c"}},
 	}}
 	cls := offers{
-		"cheap":    {Kind: tracker.KindOffer, Price: &tracker.Price{Min: 1_200_000}, Area: "Tebet"},
+		"cheap":    {Kind: tracker.KindOffer, Price: 1_200_000, Area: "Tebet"},
 		"unpriced": {Kind: tracker.KindOffer},
-		"dmonly":   {Kind: tracker.KindOffer, Price: &tracker.Price{Min: 1_100_000}, Area: "Kuningan"},
+		"dmonly":   {Kind: tracker.KindOffer, Price: 1_100_000, Area: "Kuningan"},
 	}
 	if _, err := tr.Curate(context.Background(), src, 10, cls); err != nil {
 		t.Fatal(err)

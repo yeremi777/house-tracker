@@ -36,7 +36,7 @@ func New(baseURL, apiKey, model string) (*Classifier, error) {
 		endpoint: strings.TrimSuffix(baseURL, "/") + "/chat/completions",
 		apiKey:   apiKey,
 		model:    model,
-		client:   &http.Client{Timeout: 90 * time.Second},
+		client:   &http.Client{Timeout: 3 * time.Minute},
 	}, nil
 }
 
@@ -45,11 +45,11 @@ For each post decide "kind": "offer" when someone rents out a kost or kontrakan,
 Apartments, hotels, guest houses, and rooms rented by the hour or the night are "other", never "offer".
 "house_type" is "kost" for a rented room, "kontrakan" for a rented whole house, null when unclear.
 Read the price in rupiah: "1,3jt", "1.3 juta", "1300rb", and "1.300.000" all mean 1300000; "sejutaan" means 1000000.
-A range such as "1-1,5jt" gives "price_min" 1000000 and "price_max" 1500000; a single price leaves "price_max" null; no price leaves both null.
+"price" is the monthly price as one number; for a range such as "1-1,5jt" it is the lower end, 1000000; no price leaves it null.
 "price_period" is "month", "week", "day", or "year" as the post states; use "month" when a price has no period, and null when there is no price.
 "area" is the Jakarta neighbourhood the post names, null when none.
 "owner_phone" is the number to contact the owner, copied in +62 form from the post's numbers, null when none fits.
-Reply with JSON only, no prose: {"results": [{"index": 0, "kind": "...", "house_type": ..., "price_min": ..., "price_max": ..., "price_period": ..., "area": ..., "owner_phone": ...}]} with exactly one object per post.`
+Reply with JSON only, no prose: {"results": [{"index": 0, "kind": "...", "house_type": ..., "price": ..., "price_period": ..., "area": ..., "owner_phone": ...}]} with exactly one object per post.`
 
 // Classify sends the posts as one request; an answer that is not one valid object per post is an error.
 func (c *Classifier) Classify(ctx context.Context, posts []tracker.PostToClassify) ([]tracker.Classification, error) {
@@ -72,8 +72,7 @@ type result struct {
 	Index       *int    `json:"index"`
 	Kind        string  `json:"kind"`
 	HouseType   *string `json:"house_type"`
-	PriceMin    *int64  `json:"price_min"`
-	PriceMax    *int64  `json:"price_max"`
+	Price       *int64  `json:"price"`
 	PricePeriod *string `json:"price_period"`
 	Area        *string `json:"area"`
 	OwnerPhone  *string `json:"owner_phone"`
@@ -123,11 +122,8 @@ func (r result) classification() (tracker.Classification, error) {
 		c.HouseType, _ = tracker.ParseHouseType(*r.HouseType)
 	}
 	monthly := r.PricePeriod == nil || *r.PricePeriod == "month"
-	if r.PriceMin != nil && monthly {
-		c.Price = &tracker.Price{Min: *r.PriceMin}
-		if r.PriceMax != nil {
-			c.Price.Max = *r.PriceMax
-		}
+	if r.Price != nil && *r.Price > 0 && monthly {
+		c.Price = *r.Price
 	}
 	if r.Area != nil {
 		c.Area = strings.TrimSpace(*r.Area)

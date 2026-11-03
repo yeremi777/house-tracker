@@ -55,8 +55,8 @@ func posts(t *testing.T) []tracker.PostToClassify {
 func TestClassifyReadsEachPostFromTheModelsJSON(t *testing.T) {
 	var seen map[string]any
 	srv := server(t, 200, reply("```json\n"+`{"results": [
-		{"index": 1, "kind": "offer", "house_type": "kost", "price_min": 150000, "price_max": null, "price_period": "day", "area": null, "owner_phone": "+6281211112222"},
-		{"index": 0, "kind": "offer", "house_type": "kontrakan", "price_min": 1300000, "price_max": null, "price_period": "month", "area": "Tebet", "owner_phone": "+6285733334444"}
+		{"index": 1, "kind": "offer", "house_type": "kost", "price": 150000, "price_period": "day", "area": null, "owner_phone": "+6281211112222"},
+		{"index": 0, "kind": "offer", "house_type": "kontrakan", "price": 1300000, "price_period": "month", "area": "Tebet", "owner_phone": "+6285733334444"}
 	]}`+"\n```"), &seen)
 
 	got, err := classifier(t, srv).Classify(context.Background(), posts(t))
@@ -71,11 +71,11 @@ func TestClassifyReadsEachPostFromTheModelsJSON(t *testing.T) {
 		t.Errorf("user message misses the posts or their numbers:\n%s", user)
 	}
 	monthly := got[0]
-	if monthly.Kind != tracker.KindOffer || monthly.HouseType != tracker.Kontrakan || monthly.Price == nil || monthly.Price.Min != 1_300_000 ||
+	if monthly.Kind != tracker.KindOffer || monthly.HouseType != tracker.Kontrakan || monthly.Price != 1_300_000 ||
 		monthly.Area != "Tebet" || monthly.OwnerPhone.String() != "+6285733334444" {
 		t.Errorf("post 0 = %+v", monthly)
 	}
-	if daily := got[1]; daily.Price != nil || daily.HouseType != tracker.Kost {
+	if daily := got[1]; daily.Price != 0 || daily.HouseType != tracker.Kost {
 		t.Errorf("post 1 = %+v, want a daily price read as unknown", daily)
 	}
 }

@@ -104,7 +104,7 @@ new EventSource("/events").addEventListener("change", async () => {
     <p class="muted">Follow these up yourself through the post, then mark them done.</p>
     {{range .Inbox.LinkOnly}}
     <div class="card row">
-      <div class="grow">{{template "listing" .Listing}}</div>
+      <div class="grow">{{template "listing" .}}</div>
       <form method="post" action="/link-only/{{.ID}}/done"><input type="hidden" name="budget" value="{{$.Budget}}"><button type="submit">Done</button></form>
     </div>
     {{else}}<p class="muted">Nothing here.</p>{{end}}

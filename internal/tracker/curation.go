@@ -2,13 +2,11 @@ package tracker
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 )
 
 // SourceItem is one post or place from a Source. A Source that reads its own Listings sets Listing;
@@ -43,7 +41,7 @@ type PostToClassify struct {
 type Classification struct {
 	Kind       Kind
 	HouseType  HouseType
-	Price      *Price
+	Price      int64
 	Area       string
 	OwnerPhone Phone
 }
@@ -71,7 +69,8 @@ type CurationReport struct {
 	ClassifyError error
 }
 
-const classifyBatch = 10
+// classifyBatch stays small because free models can take over a minute for a handful of posts.
+const classifyBatch = 5
 
 type pendingPost struct {
 	id     string
@@ -80,7 +79,7 @@ type pendingPost struct {
 }
 
 // Curate takes up to limit unseen Source items from src, fetching at most five times limit,
-// and reads every post with text through classifier in batches of at most ten.
+// and reads every post with text through classifier in batches of at most five.
 func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {
@@ -204,7 +203,7 @@ func reading(p pendingPost, c *Classification) (string, *Listing) {
 	if c.HouseType != (HouseType{}) {
 		listing.HouseType = c.HouseType
 	}
-	if c.Price != nil && c.Price.Min > 0 && (c.Price.Max == 0 || c.Price.Max >= c.Price.Min) {
+	if c.Price > 0 {
 		listing.Price = c.Price
 	}
 	listing.Area = c.Area
@@ -268,12 +267,7 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 	if listing != nil {
 		l := *listing
 		l.Source = report.Source
-		if linkOnly {
-			err = insertLinkOnly(ctx, tx, id, l, t.clock.Now())
-		} else {
-			err = insertListing(ctx, tx, l, t.clock.Now())
-		}
-		if err != nil {
+		if err := insertListing(ctx, tx, l, id, t.clock.Now()); err != nil {
 			return err
 		}
 	}
@@ -288,24 +282,6 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 	}
 	if listing != nil {
 		t.publish(listing.Phone)
-	}
-	return nil
-}
-
-func insertLinkOnly(ctx context.Context, db execer, externalID string, l Listing, now time.Time) error {
-	if l.URL == "" {
-		return fmt.Errorf("link-only listing %s from %s has no post link", externalID, l.Source)
-	}
-	var priceMin, priceMax sql.NullInt64
-	if l.Price != nil {
-		priceMin = sql.NullInt64{Int64: l.Price.Min, Valid: true}
-		priceMax = sql.NullInt64{Int64: l.Price.Max, Valid: l.Price.Max != 0}
-	}
-	_, err := db.ExecContext(ctx,
-		`INSERT INTO link_listing (source, external_id, house_type, price_min, price_max, area, note, url, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		l.Source, externalID, l.HouseType.name, priceMin, priceMax, l.Area, l.Note, l.URL, now.UnixMilli())
-	if err != nil {
-		return fmt.Errorf("add link-only listing %s: %w", externalID, err)
 	}
 	return nil
 }

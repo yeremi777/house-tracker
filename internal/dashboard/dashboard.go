@@ -96,11 +96,11 @@ func (d *dashboard) inbox(w http.ResponseWriter, r *http.Request) {
 	budget := d.budget
 	if raw := r.URL.Query().Get("budget"); raw != "" {
 		p, err := parsePrice(raw)
-		if err != nil || p == nil {
+		if err != nil || p == 0 {
 			http.Error(w, fmt.Sprintf("budget %q is not a rupiah amount", raw), http.StatusBadRequest)
 			return
 		}
-		budget = p.Min
+		budget = p
 	}
 	d.showInbox(w, r, budget, nil)
 }
@@ -259,11 +259,11 @@ func (d *dashboard) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parsePrice reads a rupiah amount such as "1300000", "1.300.000", "Rp 1,3jt", or "1.3 juta"; empty means unknown.
-func parsePrice(raw string) (*tracker.Price, error) {
+// parsePrice reads a rupiah amount such as "1300000", "1.300.000", "Rp 1,3jt", or "1.3 juta"; empty means unknown, 0.
+func parsePrice(raw string) (int64, error) {
 	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), " ", ""))
 	if s == "" {
-		return nil, nil
+		return 0, nil
 	}
 	s = strings.TrimPrefix(s, "rp")
 	var rupiah int64
@@ -273,20 +273,20 @@ func parsePrice(raw string) (*tracker.Price, error) {
 		}
 		millions, err := strconv.ParseFloat(strings.ReplaceAll(number, ",", "."), 64)
 		if err != nil {
-			return nil, fmt.Errorf("price %q is not a rupiah amount", raw)
+			return 0, fmt.Errorf("price %q is not a rupiah amount", raw)
 		}
 		rupiah = int64(math.Round(millions * 1_000_000))
 	} else {
 		n, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "").Replace(s), 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("price %q is not a rupiah amount", raw)
+			return 0, fmt.Errorf("price %q is not a rupiah amount", raw)
 		}
 		rupiah = n
 	}
 	if rupiah <= 0 {
-		return nil, fmt.Errorf("price %q must be above zero", raw)
+		return 0, fmt.Errorf("price %q must be above zero", raw)
 	}
-	return &tracker.Price{Min: rupiah}, nil
+	return rupiah, nil
 }
 
 func rupiah(n int64) string {
@@ -301,14 +301,11 @@ func rupiah(n int64) string {
 	return b.String()
 }
 
-func priceText(p *tracker.Price) string {
-	switch {
-	case p == nil:
+func priceText(p int64) string {
+	if p == 0 {
 		return "price unknown"
-	case p.Max != 0 && p.Max != p.Min:
-		return "Rp " + rupiah(p.Min) + " – " + rupiah(p.Max)
 	}
-	return "Rp " + rupiah(p.Min)
+	return "Rp " + rupiah(p)
 }
 
 func mapsLink(l tracker.Location) string {

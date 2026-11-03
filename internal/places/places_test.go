@@ -70,7 +70,7 @@ func TestPageReadsPlacesWithAMobileNumberAsListings(t *testing.T) {
 	}
 	l := items[0].Listing
 	if l == nil || l.Phone.String() != "+6281234567890" || l.HouseType != tracker.Kost || l.Area != "Tebet" ||
-		l.URL != "https://maps.google.com/?cid=1" || l.Note != "Kost Melati · Jl. Tebet Barat IV No.12" || l.Price != nil {
+		l.URL != "https://maps.google.com/?cid=1" || l.Note != "Kost Melati · Jl. Tebet Barat IV No.12" || l.Price != 0 {
 		t.Errorf("listing = %+v", l)
 	}
 	if next == "" {

@@ -236,7 +236,7 @@ func policy() tracker.Policy {
 		RemindEvery: 30 * time.Minute, RemindFrom: 8, RemindUntil: 21, PollInterval: 30 * time.Second}
 }
 
-func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price *tracker.Price) {
+func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price int64) {
 	t.Helper()
 	src := &oneItem{item: tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://threads.com/t/" + id}}}
 	c := classifyAs{tracker.Classification{Kind: tracker.KindOffer, Price: price, Area: "Kuningan"}}
@@ -264,7 +264,7 @@ func (a classifyAs) Classify(_ context.Context, posts []tracker.PostToClassify) 
 
 func TestInboxListsLinkOnlyListingsWithTheirPostUntilDone(t *testing.T) {
 	tr, srv := setup(t)
-	linkOnly(t, tr, "abc", "kosan kuningan 1,2jt dm ya", &tracker.Price{Min: 1_200_000})
+	linkOnly(t, tr, "abc", "kosan kuningan 1,2jt dm ya", 1_200_000)
 
 	page := get(t, srv, "/")
 	links := section(page, "link-only")
