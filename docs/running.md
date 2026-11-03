@@ -34,6 +34,7 @@ A Source without its keys is off, and the run log says why.
 | `send`, `remind` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval, reminder interval and window |
 | `dashboard` | Addresses (loopback or private IPs, such as `127.0.0.1` and the VPN IP) and default Budget |
 | `curation.limits` | New posts read per run for each Source |
+| `curation.max_age` | The oldest post a run reads, such as `72h`; Facebook also fetches only posts newer than each group's last fetch |
 | `facebook` | Public group URLs and posts per group |
 | `threads` | Search keywords and posts per keyword |
 | `maps` | Areas and house types to search |
