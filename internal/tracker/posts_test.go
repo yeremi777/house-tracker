@@ -299,3 +299,15 @@ func TestThePostDecidesKostOrKontrakanWithKostWhenUnclear(t *testing.T) {
 		t.Errorf("house types = %v, want kontrakan from the post and kost when the post does not say", types)
 	}
 }
+
+func TestAPostFoundTwiceInOneRunIsReadOnce(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{reply: offer}
+	same := textItem("dup", "kost tebet WA 0812 3456 7890")
+
+	report := h.curateWith(t, []tracker.SourceItem{same, textItem("other", "kost kuningan WA 0813 3333 4444"), same}, c)
+
+	if !slices.Equal(c.batches, []int{2}) || report.New != 2 || report.Listings != 2 {
+		t.Errorf("batches = %v, report = %+v; want the duplicate classified and counted once", c.batches, report)
+	}
+}

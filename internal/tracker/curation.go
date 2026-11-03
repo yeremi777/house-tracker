@@ -111,7 +111,7 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 			if err != nil {
 				return report, errors.Join(err, flush())
 			}
-			if seen {
+			if seen || slices.ContainsFunc(batch, func(p pendingPost) bool { return p.id == item.ID }) {
 				continue
 			}
 			report.New++
