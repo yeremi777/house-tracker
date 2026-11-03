@@ -47,14 +47,51 @@ func (h *harness) curateWith(t *testing.T, items []tracker.SourceItem, c tracker
 	return report
 }
 
-func TestPostsWithoutAPhoneNeverReachTheClassifier(t *testing.T) {
+func TestPostsWithoutTextNeverReachTheClassifier(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
 	c := &fakeClassifier{reply: offer}
 
-	report := h.curateWith(t, []tracker.SourceItem{textItem("a", "kost putri dekat stasiun, DM aja"), textItem("b", "harga 1,2jt hubungi admin")}, c)
+	report := h.curateWith(t, []tracker.SourceItem{textItem("a", ""), textItem("b", "   ")}, c)
 
-	if len(c.batches) != 0 || report.New != 2 || report.Listings != 0 {
-		t.Errorf("batches = %v, report = %+v; want no classifier call, 2 new, 0 listings", c.batches, report)
+	if len(c.batches) != 0 || report.New != 2 || report.Listings+report.LinkOnly != 0 {
+		t.Errorf("batches = %v, report = %+v; want no classifier call, 2 new, nothing listed", c.batches, report)
+	}
+}
+
+func TestOffersWithoutANumberBecomeLinkOnlyListings(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		if strings.Contains(p.Text, "cari") {
+			return tracker.Classification{Kind: tracker.KindSeeker}
+		}
+		return tracker.Classification{Kind: tracker.KindOffer, Price: &tracker.Price{Min: 2_250_000}, Area: "Kuningan"}
+	}}
+	changes, stop := h.tracker.Changes()
+	defer stop()
+
+	report := h.curateWith(t, []tracker.SourceItem{
+		textItem("offer", "yg butuh kosan di daerah kuningan harga 2,250 dm ya"),
+		textItem("seeker", "cari kost kuningan budget 1jt dm aku"),
+	}, c)
+
+	if len(c.batches) != 1 || c.batches[0] != 2 || report.LinkOnly != 1 || report.Listings != 0 {
+		t.Fatalf("batches = %v, report = %+v; want both posts classified, one link-only listing", c.batches, report)
+	}
+	in, err := h.tracker.Inbox(context.Background(), 2_500_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.LinkOnly) != 1 || len(in.InBudget)+len(in.UnknownPrice) != 0 {
+		t.Fatalf("inbox = %+v, want one link-only listing and no numbers", in)
+	}
+	l := in.LinkOnly[0]
+	if l.URL != "https://facebook.com/offer" || l.Area != "Kuningan" || l.Price.Min != 2_250_000 || l.Source != "fb" || l.HouseType != tracker.Kost || l.ID == 0 {
+		t.Errorf("link-only listing = %+v", l)
+	}
+	select {
+	case <-changes:
+	default:
+		t.Error("no change published for the link-only listing")
 	}
 }
 
@@ -167,5 +204,71 @@ func TestPhonesAreFoundInTheWaysPostsWriteThem(t *testing.T) {
 	want := []string{"+6281234567890", "+6281333334444", "+6281355556666", "+6285711112222"}
 	if got := h.inboxPhones(t); !slices.Equal(got, want) {
 		t.Errorf("inbox = %v, want %v", got, want)
+	}
+}
+
+func TestLinkOnlyListingsFollowTheBudgetUntilDone(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	prices := map[string]*tracker.Price{"cheap": {Min: 1_000_000}, "dear": {Min: 3_000_000}, "unpriced": nil}
+	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		return tracker.Classification{Kind: tracker.KindOffer, Price: prices[strings.Fields(p.Text)[0]]}
+	}}
+	h.curateWith(t, []tracker.SourceItem{textItem("u", "unpriced kost dm"), textItem("d", "dear kost dm"), textItem("c", "cheap kost dm")}, c)
+	ctx := context.Background()
+
+	in, err := h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var urls []string
+	for _, l := range in.LinkOnly {
+		urls = append(urls, l.URL)
+	}
+	if want := []string{"https://facebook.com/c", "https://facebook.com/u"}; !slices.Equal(urls, want) {
+		t.Fatalf("link-only = %v, want the in-budget one, then the unpriced one, and the dear one hidden", urls)
+	}
+
+	if err := h.tracker.MarkDone(ctx, in.LinkOnly[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	after, err := h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.LinkOnly) != 1 || after.LinkOnly[0].URL != "https://facebook.com/u" {
+		t.Errorf("after done = %+v, want only the unpriced one", after.LinkOnly)
+	}
+	if err := h.tracker.MarkDone(ctx, 9999); err == nil {
+		t.Error("MarkDone of an unknown listing succeeded, want error")
+	}
+}
+
+func TestUnreadPostsWithoutANumberAreLinkOnlyAndUnclassified(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{err: errors.New("openrouter: 429 rate limited")}
+
+	h.curateWith(t, []tracker.SourceItem{textItem("a", "kost tebet dm ya")}, c)
+
+	in, err := h.tracker.Inbox(context.Background(), 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.LinkOnly) != 1 || !strings.HasPrefix(in.LinkOnly[0].Note, "[unclassified] ") {
+		t.Errorf("link-only = %+v, want the post marked unclassified", in.LinkOnly)
+	}
+}
+
+func TestConversationShowsTheContactsListings(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	h.curateWith(t, []tracker.SourceItem{textItem("post", "kost tebet WA 0812 3456 7890")}, &fakeClassifier{reply: offer})
+	p := phone(t, "081234567890")
+	if err := h.tracker.Approve(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	c := h.conversation(t, p)
+
+	if len(c.Listings) != 1 || c.Listings[0].URL != "https://facebook.com/post" {
+		t.Errorf("listings = %+v, want the post with its link", c.Listings)
 	}
 }

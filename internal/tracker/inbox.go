@@ -36,9 +36,16 @@ type InboxEntry struct {
 	Listings []Listing
 }
 
+// LinkOnlyListing is a Listing without a WhatsApp number, followed up by hand through its post link.
+type LinkOnlyListing struct {
+	ID int64
+	Listing
+}
+
 type Inbox struct {
 	InBudget     []InboxEntry
 	UnknownPrice []InboxEntry
+	LinkOnly     []LinkOnlyListing
 }
 
 type Status string
@@ -175,6 +182,9 @@ func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 			in.UnknownPrice = append(in.UnknownPrice, e)
 		}
 	}
+	if in.LinkOnly, err = t.linkOnlyInBudget(ctx, budget); err != nil {
+		return Inbox{}, err
+	}
 	slices.SortStableFunc(in.InBudget, func(a, b InboxEntry) int {
 		return cmp.Compare(a.Listings[0].Price.Min, b.Listings[0].Price.Min)
 	})
@@ -264,4 +274,53 @@ func (t *Tracker) Changes() (changes <-chan Phone, stop func()) {
 			close(ch)
 		})
 	}
+}
+
+// linkOnlyInBudget lists the open Link-only Listings at or under budget, cheapest first, then the unpriced ones, newest first.
+func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]LinkOnlyListing, error) {
+	rows, err := t.db.QueryContext(ctx, `
+		SELECT id, source, house_type, price_min, price_max, area, note, url, discovered_at
+		FROM link_listing
+		WHERE done_at IS NULL AND (price_min IS NULL OR price_min <= ?)
+		ORDER BY price_min IS NULL, price_min, discovered_at DESC, id DESC`, budget)
+	if err != nil {
+		return nil, fmt.Errorf("read link-only listings: %w", err)
+	}
+	defer rows.Close()
+	var listings []LinkOnlyListing
+	for rows.Next() {
+		var (
+			l                  LinkOnlyListing
+			houseType          string
+			priceMin, priceMax sql.NullInt64
+			discoveredMs       int64
+		)
+		if err := rows.Scan(&l.ID, &l.Source, &houseType, &priceMin, &priceMax, &l.Area, &l.Note, &l.URL, &discoveredMs); err != nil {
+			return nil, err
+		}
+		if l.HouseType, err = ParseHouseType(houseType); err != nil {
+			return nil, err
+		}
+		if priceMin.Valid {
+			l.Price = &Price{Min: priceMin.Int64, Max: priceMax.Int64}
+		}
+		l.DiscoveredAt = time.UnixMilli(discoveredMs)
+		listings = append(listings, l)
+	}
+	return listings, rows.Err()
+}
+
+// MarkDone takes a Link-only Listing out of the Inbox once the operator has followed it up.
+func (t *Tracker) MarkDone(ctx context.Context, id int64) error {
+	res, err := t.db.ExecContext(ctx, `UPDATE link_listing SET done_at = ? WHERE id = ? AND done_at IS NULL`, t.clock.Now().UnixMilli(), id)
+	if err != nil {
+		return fmt.Errorf("mark link-only listing %d done: %w", id, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return fmt.Errorf("no open link-only listing %d", id)
+	}
+	t.publish(Phone{})
+	return nil
 }

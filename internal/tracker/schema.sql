@@ -55,3 +55,18 @@ CREATE TABLE IF NOT EXISTS source_item (
     seen_at     INTEGER NOT NULL,
     PRIMARY KEY (source, external_id)
 );
+
+CREATE TABLE IF NOT EXISTS link_listing (
+    id            INTEGER PRIMARY KEY,
+    source        TEXT NOT NULL,
+    external_id   TEXT NOT NULL,
+    house_type    TEXT NOT NULL CHECK (house_type IN ('kost', 'kontrakan')),
+    price_min     INTEGER CHECK (price_min > 0),
+    price_max     INTEGER CHECK (price_max >= price_min),
+    area          TEXT NOT NULL DEFAULT '',
+    note          TEXT NOT NULL DEFAULT '',
+    url           TEXT NOT NULL,
+    discovered_at INTEGER NOT NULL,
+    done_at       INTEGER,
+    UNIQUE (source, external_id)
+);

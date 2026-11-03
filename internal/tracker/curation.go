@@ -2,10 +2,13 @@ package tracker
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
+	"time"
 )
 
 // SourceItem is one post or place from a Source. A Source that reads its own Listings sets Listing;
@@ -64,6 +67,7 @@ type CurationReport struct {
 	Fetched       int
 	New           int
 	Listings      int
+	LinkOnly      int
 	Unclassified  int
 	ClassifyError error
 }
@@ -122,14 +126,13 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier 
 				}
 				continue
 			}
-			phones := phonesIn(item.Post.Text)
-			if len(phones) == 0 {
+			if strings.TrimSpace(item.Post.Text) == "" {
 				if err := t.recordItem(ctx, &report, item.ID, "no_phone", nil); err != nil {
 					return report, errors.Join(err, flush())
 				}
 				continue
 			}
-			batch = append(batch, pendingPost{id: item.ID, post: *item.Post, phones: phones})
+			batch = append(batch, pendingPost{id: item.ID, post: *item.Post, phones: phonesIn(item.Post.Text)})
 			if len(batch) == classifyBatch {
 				if err := flush(); err != nil {
 					return report, err
@@ -181,9 +184,13 @@ func (t *Tracker) classifyAndRecord(ctx context.Context, report *CurationReport,
 	return nil
 }
 
-// reading turns a post and its Classification (nil when unread) into an outcome and, for offers and unread posts, a Listing.
+// reading turns a post and its Classification (nil when unread) into an outcome and, for offers and unread posts,
+// a Listing; a post without a number gives a Listing with a zero Phone, which is a Link-only Listing.
 func reading(p pendingPost, c *Classification) (string, *Listing) {
-	listing := &Listing{Phone: p.phones[0], HouseType: p.post.HouseType, URL: p.post.URL, Note: p.post.Text}
+	listing := &Listing{HouseType: p.post.HouseType, URL: p.post.URL, Note: p.post.Text}
+	if len(p.phones) > 0 {
+		listing.Phone = p.phones[0]
+	}
 	if c == nil || (c.Kind != KindOffer && c.Kind != KindSeeker && c.Kind != KindOther) {
 		listing.Note = "[unclassified] " + p.post.Text
 		return "unclassified", listing
@@ -201,6 +208,9 @@ func reading(p pendingPost, c *Classification) (string, *Listing) {
 		listing.Price = c.Price
 	}
 	listing.Area = c.Area
+	if listing.Phone == (Phone{}) {
+		return "no_phone", listing
+	}
 	return "listing", listing
 }
 
@@ -238,7 +248,7 @@ func (t *Tracker) isSeen(ctx context.Context, source, id string) (bool, error) {
 	return seen, nil
 }
 
-// recordItem stores an item's outcome together with its Listing.
+// recordItem stores an item's outcome together with its Listing, or its Link-only Listing when the Listing has no Phone.
 func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, outcome string, listing *Listing) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -254,19 +264,48 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
+	linkOnly := listing != nil && listing.Phone == (Phone{})
 	if listing != nil {
 		l := *listing
 		l.Source = report.Source
-		if err := insertListing(ctx, tx, l, t.clock.Now()); err != nil {
+		if linkOnly {
+			err = insertLinkOnly(ctx, tx, id, l, t.clock.Now())
+		} else {
+			err = insertListing(ctx, tx, l, t.clock.Now())
+		}
+		if err != nil {
 			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if listing != nil {
+	switch {
+	case linkOnly:
+		report.LinkOnly++
+	case listing != nil:
 		report.Listings++
+	}
+	if listing != nil {
 		t.publish(listing.Phone)
+	}
+	return nil
+}
+
+func insertLinkOnly(ctx context.Context, db execer, externalID string, l Listing, now time.Time) error {
+	if l.URL == "" {
+		return fmt.Errorf("link-only listing %s from %s has no post link", externalID, l.Source)
+	}
+	var priceMin, priceMax sql.NullInt64
+	if l.Price != nil {
+		priceMin = sql.NullInt64{Int64: l.Price.Min, Valid: true}
+		priceMax = sql.NullInt64{Int64: l.Price.Max, Valid: l.Price.Max != 0}
+	}
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO link_listing (source, external_id, house_type, price_min, price_max, area, note, url, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		l.Source, externalID, l.HouseType.name, priceMin, priceMax, l.Area, l.Note, l.URL, now.UnixMilli())
+	if err != nil {
+		return fmt.Errorf("add link-only listing %s: %w", externalID, err)
 	}
 	return nil
 }
