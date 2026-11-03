@@ -15,7 +15,7 @@ The Telegram bot shows the tracker's state when you are away from the dashboard.
 ## Rules
 
 - The bot answers only the chat in `TELEGRAM_CHAT_ID`, and ignores every other chat.
-- It answers only while `./tracker run` runs. Commands sent while it is off get their answers at the next start.
+- It answers only while `./tracker run` runs. Commands sent in the last 24 hours while it was off get their answers at the next start.
 - `/inbox` uses the Budget in `config.json`.
 - The dashboard link opens only on the laptop that runs the tracker. On your phone, use the commands.
 

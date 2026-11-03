@@ -4,7 +4,7 @@ A local web page where you choose which Contacts get an Opener.
 
 ## What it does
 
-- **Inbox**: Listings that wait for your approval, in three sections.
+- **Inbox**: the numbers and Listings that wait for your approval, in three sections.
   - **In budget**: the number has a Listing at or under the Budget.
   - **Price unknown**: the number has no Listing in the Budget and at least one without a price.
   - **No WhatsApp number**: Link-only Listings. Follow them up through the post link, then press **Done**.
@@ -15,9 +15,9 @@ A local web page where you choose which Contacts get an Opener.
 ## Rules
 
 - A number whose every Listing costs more than the Budget does not show.
-- Changing the Budget on the page changes the Inbox at once. Nothing is fetched again.
+- Set a Budget on the page and press **Filter** to see the Inbox at that Budget. Nothing is fetched again.
 - The Queue keeps its Contacts when the tracker stops. They get their Openers after the next start.
-- The dashboard listens on `127.0.0.1` only. It opens on the laptop that runs the tracker, nowhere else.
+- The dashboard listens on a loopback address only, such as `127.0.0.1`. It opens on the laptop that runs the tracker, nowhere else.
 
 ## Use
 
