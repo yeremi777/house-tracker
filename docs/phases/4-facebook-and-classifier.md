@@ -17,8 +17,8 @@ The tracker reads public Facebook groups and keeps only real kost and kontrakan 
 - Each run reads `posts_per_group` posts per group and never goes further back.
 - Apartments, hotels, guest houses, and hourly or nightly rooms count as other.
 - A post that does not say kost or kontrakan counts as kost.
-- A daily, weekly, or yearly price counts as unknown.
-- When the LLM fails, the post goes to the Inbox marked `[unclassified]` with its raw text.
+- A yearly price counts as one twelfth a month, and a six-month price as one sixth. A daily or weekly price counts as unknown.
+- When the LLM fails, the post goes to the Inbox marked `[unclassified]` with its raw text. The next run reads it again.
 
 ## Use
 

@@ -47,6 +47,6 @@ A run every two days stays inside the free Apify credit. For a cheaper run, read
 | `whatsapp session logged out`, and a Telegram alert | The device was removed on your phone | Run `./tracker pair 08xxxxxxxxxx` again |
 | `already linked; to pair again, ...` | An old link is still stored | Log the device out on your phone, run `./tracker run` once, then pair |
 | `another process connected with this session` | Two trackers run at once | Stop the other one |
-| `classifier failed, so its posts are unclassified in the inbox` | The free model is busy or rate-limited | Nothing is lost. Try again later, or set another free model in `llm.model` |
+| `classifier failed, so its posts are unclassified in the inbox` | The free model is busy or rate-limited | Nothing is lost: the next run reads them again. If it keeps failing, set another free model in `llm.model` |
 | `apify 402 ...` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `--limit` |
 | `send opener: ...` | One Opener failed to send | The Contact stays in the Queue and is tried again |

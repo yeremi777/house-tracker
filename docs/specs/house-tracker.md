@@ -57,8 +57,8 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-25: Posts with text go to the LLM in batches of at most 5, through an OpenAI-compatible `/chat/completions` endpoint whose base URL, key, and model are configuration.
 - AC-26: The LLM result labels each post `offer`, `seeker`, or `other`, and gives house type, monthly price in rupiah (`1.3jt` → `1300000`), area, and, when a post has several numbers, which one is the owner's; apartments, hotels, guest houses, and rooms rented by the hour or night are `other`; a post that does not say kost or kontrakan is read as kost.
 - AC-27: A Seeker post or `other` post never reaches the Inbox.
-- AC-28: An LLM response that is not valid JSON for the schema, or an HTTP 429 or other error, marks the affected posts `unclassified` and shows them in the Inbox with their raw text.
-- AC-29: A daily or weekly price is stored as unknown price.
+- AC-28: An LLM response that is not valid JSON for the schema, or an HTTP 429 or other error, marks the affected posts `unclassified` and shows them in the Inbox with their raw text; each run first sends the unclassified Listings to the LLM again.
+- AC-29: A daily or weekly price is stored as unknown price; a yearly price counts as one twelfth a month, and a six-month price as one sixth.
 - AC-32: An offer post with no WhatsApp number becomes a link-only Listing, shown in the Inbox section "No WhatsApp number" with its post link under the same Budget rules, until the operator marks it done.
 - AC-33: Every Listing with a post link shows that link in the Inbox and on its Contact's conversation page.
 - AC-30: The Apify Facebook Source reads the newest posts of each configured public group in one actor run per Curation, keyed by Facebook post id, and never pages past them, so each run costs at most the configured posts per group.

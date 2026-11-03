@@ -162,6 +162,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 		menu = append(menu, telegram.Command{Name: m.Command, Description: m.Description})
 	}
 	go bot.Listen(ctx, menu, answers.Answer)
+	readUnclassified(ctx, tr, classifier)
 	curate(ctx, tr, sources, limits, classifier)
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
@@ -267,6 +268,17 @@ func socialOn(name string, configured bool, setting, token string, classifier tr
 		return true
 	}
 	return false
+}
+
+// readUnclassified gives the classifier another try at the Listings an earlier run could not read.
+func readUnclassified(ctx context.Context, tr *tracker.Tracker, classifier tracker.Classifier) {
+	report, err := tr.ReadUnclassified(ctx, classifier)
+	if report.Read > 0 {
+		log.Printf("unclassified listings read again: %d read, %d kept, %d dropped", report.Read, report.Kept, report.Dropped)
+	}
+	if err != nil {
+		log.Printf("reading unclassified listings stopped; the rest wait for the next run: %v", err)
+	}
 }
 
 // curate runs one Curation per Source; a failing Source is logged and the others still run.

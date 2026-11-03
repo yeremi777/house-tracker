@@ -311,3 +311,51 @@ func TestAPostFoundTwiceInOneRunIsReadOnce(t *testing.T) {
 		t.Errorf("batches = %v, report = %+v; want the duplicate classified and counted once", c.batches, report)
 	}
 }
+
+func TestUnclassifiedListingsAreReadAgain(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	h.curateWith(t, []tracker.SourceItem{
+		textItem("offer", "kontrakan tebet 1,3jt WA 0812 1111 2222"),
+		textItem("spam", "rental mobil plus supir WA 0813 3333 4444"),
+		textItem("dm", "kost kuningan 1,1jt dm ya"),
+	}, &fakeClassifier{err: errors.New("llm: context deadline exceeded")})
+
+	failed, err := h.tracker.ReadUnclassified(ctx, &fakeClassifier{err: errors.New("llm: 429")})
+	if err == nil || failed.Read != 0 {
+		t.Fatalf("failed re-read = %+v, %v; want the error and nothing read", failed, err)
+	}
+	report, err := h.tracker.ReadUnclassified(ctx, &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		switch {
+		case strings.Contains(p.Text, "mobil"):
+			return tracker.Classification{Kind: tracker.KindOther}
+		case strings.Contains(p.Text, "kontrakan"):
+			return tracker.Classification{Kind: tracker.KindOffer, HouseType: tracker.Kontrakan, Price: 1_300_000, Area: "Tebet"}
+		}
+		return tracker.Classification{Kind: tracker.KindOffer, Price: 1_100_000, Area: "Kuningan"}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Read != 3 || report.Kept != 2 || report.Dropped != 1 {
+		t.Errorf("report = %+v, want 3 read, 2 kept, 1 dropped", report)
+	}
+	in, err := h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.InBudget) != 1 || len(in.UnknownPrice) != 0 || len(in.LinkOnly) != 1 {
+		t.Fatalf("inbox = %+v, want the offer in budget, the spam gone, and the dm post link-only", in)
+	}
+	l := in.InBudget[0].Listings[0]
+	if l.Price != 1_300_000 || l.HouseType != tracker.Kontrakan || l.Area != "Tebet" || l.Note != "kontrakan tebet 1,3jt WA 0812 1111 2222" {
+		t.Errorf("re-read listing = %+v, want the classified fields and the note without the mark", l)
+	}
+	if d := in.LinkOnly[0]; d.Price != 1_100_000 || strings.HasPrefix(d.Note, "[unclassified]") {
+		t.Errorf("re-read link-only = %+v", d)
+	}
+	if again, err := h.tracker.ReadUnclassified(ctx, &fakeClassifier{reply: offer}); err != nil || again.Read != 0 {
+		t.Errorf("third re-read = %+v, %v; want nothing left to read", again, err)
+	}
+}

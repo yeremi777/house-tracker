@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"regexp"
@@ -191,7 +192,7 @@ func reading(p pendingPost, c *Classification) (string, *Listing) {
 		listing.Phone = p.phones[0]
 	}
 	if c == nil || (c.Kind != KindOffer && c.Kind != KindSeeker && c.Kind != KindOther) {
-		listing.Note = "[unclassified] " + p.post.Text
+		listing.Note = unclassifiedMark + p.post.Text
 		return "unclassified", listing
 	}
 	if c.Kind != KindOffer {
@@ -282,6 +283,125 @@ func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, ou
 	}
 	if listing != nil {
 		t.publish(listing.Phone)
+	}
+	return nil
+}
+
+// unclassifiedMark starts the note of a Listing the classifier has not read; the rest of the note is the post text.
+const unclassifiedMark = "[unclassified] "
+
+// ReReadReport counts what one ReadUnclassified did.
+type ReReadReport struct {
+	Read    int
+	Kept    int
+	Dropped int
+}
+
+type unreadListing struct {
+	id         int64
+	source     string
+	externalID sql.NullString
+	post       pendingPost
+}
+
+// ReadUnclassified sends the open unclassified Listings to classifier again, five at a time.
+// An offer keeps its Listing with the classified fields; a seeker or other post leaves the Inbox.
+// A batch the classifier fails stays unclassified for the next run, and its error is returned.
+func (t *Tracker) ReadUnclassified(ctx context.Context, classifier Classifier) (ReReadReport, error) {
+	var report ReReadReport
+	if classifier == nil {
+		return report, nil
+	}
+	unread, err := t.unclassified(ctx)
+	if err != nil {
+		return report, err
+	}
+	for start := 0; start < len(unread); start += classifyBatch {
+		batch := unread[start:min(start+classifyBatch, len(unread))]
+		inputs := make([]PostToClassify, len(batch))
+		for i, u := range batch {
+			inputs[i] = PostToClassify{Text: u.post.post.Text, Phones: u.post.phones}
+		}
+		results, err := classifier.Classify(ctx, inputs)
+		if err == nil && len(results) != len(batch) {
+			err = fmt.Errorf("classifier returned %d results for %d posts", len(results), len(batch))
+		}
+		if err != nil {
+			return report, err
+		}
+		for i, u := range batch {
+			outcome, listing := reading(u.post, &results[i])
+			if err := t.applyReading(ctx, u, outcome, listing); err != nil {
+				return report, err
+			}
+			report.Read++
+			if listing == nil {
+				report.Dropped++
+			} else {
+				report.Kept++
+			}
+		}
+	}
+	return report, nil
+}
+
+func (t *Tracker) unclassified(ctx context.Context) ([]unreadListing, error) {
+	rows, err := t.db.QueryContext(ctx,
+		`SELECT id, source, external_id, url, note FROM listing WHERE done_at IS NULL AND note LIKE ? ORDER BY id`,
+		unclassifiedMark+"%")
+	if err != nil {
+		return nil, fmt.Errorf("read unclassified listings: %w", err)
+	}
+	defer rows.Close()
+	var unread []unreadListing
+	for rows.Next() {
+		var (
+			u    unreadListing
+			note string
+		)
+		if err := rows.Scan(&u.id, &u.source, &u.externalID, &u.post.post.URL, &note); err != nil {
+			return nil, err
+		}
+		u.post.post.Text = strings.TrimPrefix(note, unclassifiedMark)
+		u.post.phones = phonesIn(u.post.post.Text)
+		unread = append(unread, u)
+	}
+	return unread, rows.Err()
+}
+
+// applyReading replaces an unclassified Listing with what the classifier read: updated for an offer, removed otherwise.
+func (t *Tracker) applyReading(ctx context.Context, u unreadListing, outcome string, listing *Listing) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if listing == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM listing WHERE id = ?`, u.id)
+	} else {
+		_, err = tx.ExecContext(ctx,
+			`UPDATE listing SET phone = ?, house_type = ?, price = ?, area = ?, note = ? WHERE id = ?`,
+			sql.NullString{String: listing.Phone.e164, Valid: listing.Phone != (Phone{})},
+			listing.HouseType.name,
+			sql.NullInt64{Int64: listing.Price, Valid: listing.Price > 0},
+			listing.Area, listing.Note, u.id)
+	}
+	if err != nil {
+		return fmt.Errorf("apply the reading of listing %d: %w", u.id, err)
+	}
+	if u.externalID.Valid {
+		if _, err := tx.ExecContext(ctx, `UPDATE source_item SET outcome = ? WHERE source = ? AND external_id = ?`,
+			outcome, u.source, u.externalID.String); err != nil {
+			return fmt.Errorf("record the reading of %s item %s: %w", u.source, u.externalID.String, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if listing != nil {
+		t.publish(listing.Phone)
+	} else {
+		t.publish(Phone{})
 	}
 	return nil
 }
