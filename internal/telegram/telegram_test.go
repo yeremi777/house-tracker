@@ -156,3 +156,91 @@ func TestListenAnswersOnlyTheOperatorsChat(t *testing.T) {
 		t.Errorf("menu = %v, want the waiting command", menu)
 	}
 }
+
+func TestListenSendsButtonsAndRewritesTheMessageWhenOneIsTapped(t *testing.T) {
+	calls := make(chan struct {
+		method string
+		body   map[string]any
+	}, 10)
+	var polls int
+	updates := `{"ok": true, "result": [
+		{"update_id": 20, "message": {"chat": {"id": 987654}, "text": "/curation"}},
+		{"update_id": 21, "callback_query": {"id": "cb-other", "data": "curate", "message": {"message_id": 7, "chat": {"id": 555}}}},
+		{"update_id": 22, "callback_query": {"id": "cb-same", "data": "switch:facebook:on", "message": {"message_id": 42, "chat": {"id": 987654}}}},
+		{"update_id": 23, "callback_query": {"id": "cb-new", "data": "curate", "message": {"message_id": 42, "chat": {"id": 987654}}}}
+	]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		method := strings.TrimPrefix(r.URL.Path, "/bot123:abc/")
+		switch method {
+		case "getUpdates":
+			polls++
+			if polls > 1 {
+				<-r.Context().Done()
+				return
+			}
+			w.Write([]byte(updates))
+			return
+		case "setMyCommands":
+		default:
+			calls <- struct {
+				method string
+				body   map[string]any
+			}{method, body}
+		}
+		if method == "editMessageText" && body["text"] == "unchanged" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"ok": false, "description": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same"}`))
+			return
+		}
+		w.Write([]byte(`{"ok": true, "result": {}}`))
+	}))
+	defer srv.Close()
+	bot, err := telegram.New(srv.URL, "123:abc", "987654")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	buttons := [][]telegram.Button{{{Text: "Facebook: turn on", Data: "switch:facebook:on"}}, {{Text: "Curate now", Data: "curate"}}}
+	var pressed []string
+	go bot.Listen(ctx, nil, func(context.Context, string) telegram.Reply {
+		return telegram.Reply{Text: "Curation sources", Buttons: buttons}
+	}, func(_ context.Context, data string) telegram.Reply {
+		pressed = append(pressed, data)
+		if data == "switch:facebook:on" {
+			return telegram.Reply{Text: "unchanged", Buttons: buttons}
+		}
+		return telegram.Reply{Text: "Curation started", Buttons: buttons}
+	})
+	var got []string
+	var bodies []map[string]any
+	for len(got) < 5 {
+		select {
+		case c := <-calls:
+			got = append(got, c.method)
+			bodies = append(bodies, c.body)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("calls = %v, want a reply, two rewrites, and two acknowledgements", got)
+		}
+	}
+
+	want := []string{"sendMessage", "editMessageText", "answerCallbackQuery", "editMessageText", "answerCallbackQuery"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls = %v, want %v and nothing for the other chat", got, want)
+	}
+	keyboard, _ := bodies[0]["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+	if len(keyboard) != 2 || keyboard[1].([]any)[0].(map[string]any)["callback_data"] != "curate" {
+		t.Errorf("reply markup = %v, want two rows ending with Curate now", bodies[0]["reply_markup"])
+	}
+	if edit := bodies[3]; edit["chat_id"] != "987654" || edit["message_id"] != float64(42) || edit["text"] != "Curation started" || edit["reply_markup"] == nil {
+		t.Errorf("rewrite = %v, want message 42 rewritten with its buttons", edit)
+	}
+	if ack := bodies[4]; ack["callback_query_id"] != "cb-new" {
+		t.Errorf("acknowledgement = %v, want cb-new", ack)
+	}
+	if strings.Join(pressed, ",") != "switch:facebook:on,curate" {
+		t.Errorf("pressed = %v, want only the operator's taps", pressed)
+	}
+}
