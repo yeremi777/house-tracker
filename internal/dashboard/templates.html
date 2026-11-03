@@ -22,14 +22,14 @@ nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -8px; }
 nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 6px 8px; border-radius: 8px; }
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); font-weight: 600; background: var(--bg); }
-main { padding: 20px 16px 48px; }
+main { padding: 20px 16px 96px; }
 @media (min-width: 900px) {
   body { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
   header { position: sticky; top: 0; height: 100vh; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 20px; padding: 20px 12px; border-bottom: 0; border-right: 1px solid var(--line); }
   .brand { padding: 0 8px; }
   nav { flex-direction: column; margin: 0; }
   nav a { padding: 8px; }
-  main { margin: 0; padding: 28px 32px 48px; width: 100%; }
+  main { margin: 0; padding: 28px 32px 96px; width: 100%; }
 }
 h1 { font-size: 20px; margin: 0 0 16px; }
 h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
@@ -42,6 +42,7 @@ h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600
 form.card { max-width: 640px; padding: 4px 20px 20px; }
 .cards.fill { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
 p { max-width: 75ch; }
+.note { max-width: 90ch; }
 .note.clamped { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 button.more { background: none; border: 0; padding: 2px 0; color: var(--accent); font-weight: 600; }
 .row { display: flex; gap: 12px; align-items: flex-start; }
@@ -66,7 +67,7 @@ input[type=checkbox] { width: auto; margin-top: 4px; }
 button { font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 button.secondary { background: var(--surface); color: var(--text); border-color: var(--line); }
 button.danger { background: var(--warn); border-color: var(--warn); color: var(--surface); }
-.actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); }
+.actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--line); margin-top: 16px; }
 .actions p { margin: 8px 0 0; font-size: 13px; }
 a { color: var(--accent); }
 .messages { display: flex; flex-direction: column; gap: 8px; }
@@ -302,7 +303,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 <main>
   <h1>{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</h1>
   <p><a href="{{waLink .Phone}}">Open in WhatsApp</a></p>
-  {{if .Listings}}<h2>Listings</h2>{{range .Listings}}{{template "listing" .}}{{end}}{{end}}
+  {{if .Listings}}<h2>Listings</h2><div class="card">{{range .Listings}}{{template "listing" .}}{{end}}</div>{{end}}
   {{if .Locations}}<h2>Locations</h2>
   {{range .Locations}}<div><a href="{{mapsLink .}}">{{if .MapsURL}}{{.MapsURL}}{{else}}Shared pin {{.Coordinates.Lat}}, {{.Coordinates.Lng}}{{end}}</a></div>{{end}}{{end}}
   <h2>Messages</h2>
