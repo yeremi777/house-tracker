@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +31,11 @@ func NewFacebook(baseURL, token string, groups []string, postsPerGroup int) (*Fa
 	if slices.ContainsFunc(groups, func(g string) bool { return strings.TrimSpace(g) == "" }) {
 		return nil, errors.New("facebook group urls must not be empty")
 	}
+	for i, g := range groups {
+		if slices.Contains(groups[i+1:], g) {
+			return nil, fmt.Errorf("facebook group %s is listed twice", g)
+		}
+	}
 	a, err := newActor(baseURL, token, "apify~facebook-groups-scraper")
 	if err != nil {
 		return nil, err
@@ -53,9 +57,8 @@ type groupPost struct {
 func (f *Facebook) Page(ctx context.Context, cursor string, since time.Time) ([]tracker.SourceItem, string, error) {
 	index := 0
 	if cursor != "" {
-		var err error
-		if index, err = strconv.Atoi(cursor); err != nil || index < 0 || index >= len(f.groups) {
-			return nil, "", fmt.Errorf("facebook cursor %q is not one this source made", cursor)
+		if index = slices.Index(f.groups, cursor); index < 0 {
+			return nil, "", fmt.Errorf("facebook cursor %q is not one of the configured groups", cursor)
 		}
 	}
 	group := f.groups[index]
@@ -74,7 +77,7 @@ func (f *Facebook) Page(ctx context.Context, cursor string, since time.Time) ([]
 	}
 	next := ""
 	if index+1 < len(f.groups) {
-		next = strconv.Itoa(index + 1)
+		next = f.groups[index+1]
 	}
 	return items, next, nil
 }

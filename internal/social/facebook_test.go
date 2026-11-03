@@ -118,6 +118,30 @@ func TestPageRunsOneGroupPerPage(t *testing.T) {
 	}
 }
 
+func TestPageCursorNamesItsGroupWhenGroupsAreReordered(t *testing.T) {
+	srv, calls := fakeApify(t, 200, `[]`, `[]`)
+	kontrakan := "https://www.facebook.com/groups/kontrakanjakarta"
+	before, err := social.NewFacebook(srv.URL, "t", []string{kostGroup, kontrakan}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, next, err := before.Page(context.Background(), "", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := social.NewFacebook(srv.URL, "t", []string{"https://www.facebook.com/groups/new", kostGroup, kontrakan}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := after.Page(context.Background(), next, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*calls)[1].Body["startUrls"].([]any)[0].(map[string]any)["url"]; got != kontrakan {
+		t.Errorf("cursor %q ran %v after reordering, want %s", next, got, kontrakan)
+	}
+}
+
 func TestPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 	srv, _ := fakeApify(t, 401, `{"error": {"type": "user-or-token-not-found", "message": "User was not found or authentication token is not valid"}}`)
 	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []string{kostGroup}, 5)
@@ -142,6 +166,7 @@ func TestNewFacebookRefusesMissingSettings(t *testing.T) {
 		"no groups": {"t", nil, 5},
 		"no posts":  {"t", []string{kostGroup}, 0},
 		"empty url": {"t", []string{" "}, 5},
+		"repeated":  {"t", []string{kostGroup, kostGroup}, 5},
 	} {
 		if _, err := social.NewFacebook("https://api.apify.com", args.token, args.groups, args.posts); err == nil {
 			t.Errorf("%s: NewFacebook succeeded, want error", name)
