@@ -121,3 +121,19 @@ func TestClassifyShowsTheUpstreamReasonBehindAProviderError(t *testing.T) {
 		t.Errorf("error = %v, want the provider message and its upstream reason", err)
 	}
 }
+
+func TestClassifyTurnsYearlyAndHalfYearlyPricesMonthly(t *testing.T) {
+	srv := server(t, 200, reply(`{"results": [
+		{"index": 0, "kind": "offer", "house_type": "kontrakan", "price": 18000000, "price_period": "year"},
+		{"index": 1, "kind": "offer", "house_type": "kontrakan", "price": 9000000, "price_period": "six_months"}
+	]}`), nil)
+
+	got, err := classifier(t, srv).Classify(context.Background(), posts(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got[0].Price != 1_500_000 || got[1].Price != 1_500_000 {
+		t.Errorf("prices = %d and %d, want 1500000 a month for both", got[0].Price, got[1].Price)
+	}
+}

@@ -46,7 +46,8 @@ Apartments, hotels, guest houses, and rooms rented by the hour or the night are 
 "house_type" is "kost" for a rented room, "kontrakan" for a rented whole house, null when unclear.
 Read the price in rupiah: "1,3jt", "1.3 juta", "1300rb", and "1.300.000" all mean 1300000; "sejutaan" means 1000000.
 "price" is the monthly price as one number; for a range such as "1-1,5jt" it is the lower end, 1000000; no price leaves it null.
-"price_period" is "month", "week", "day", or "year" as the post states; use "month" when a price has no period, and null when there is no price.
+"price_period" is "month", "six_months", "year", "week", or "day" as the post states; use "month" when a price has no period, and null when there is no price.
+When a post gives several periods, report the monthly price if there is one, otherwise the yearly one.
 "area" is the Jakarta neighbourhood the post names, null when none.
 "owner_phone" is the number to contact the owner, copied in +62 form from the post's numbers, null when none fits.
 Reply with JSON only, no prose: {"results": [{"index": 0, "kind": "...", "house_type": ..., "price": ..., "price_period": ..., "area": ..., "owner_phone": ...}]} with exactly one object per post.`
@@ -121,9 +122,8 @@ func (r result) classification() (tracker.Classification, error) {
 	if r.HouseType != nil {
 		c.HouseType, _ = tracker.ParseHouseType(*r.HouseType)
 	}
-	monthly := r.PricePeriod == nil || *r.PricePeriod == "month"
-	if r.Price != nil && *r.Price > 0 && monthly {
-		c.Price = *r.Price
+	if r.Price != nil && *r.Price > 0 {
+		c.Price = monthly(*r.Price, r.PricePeriod)
 	}
 	if r.Area != nil {
 		c.Area = strings.TrimSpace(*r.Area)
@@ -193,4 +193,20 @@ func (c *Classifier) complete(ctx context.Context, user string) (string, error) 
 		return "", fmt.Errorf("llm: response has no answer: %s", payload)
 	}
 	return out.Choices[0].Message.Content, nil
+}
+
+// monthly turns a price for period into a monthly price; a daily or weekly price is a short stay, so it reads as unknown (0).
+func monthly(price int64, period *string) int64 {
+	if period == nil {
+		return price
+	}
+	switch *period {
+	case "month":
+		return price
+	case "six_months":
+		return price / 6
+	case "year":
+		return price / 12
+	}
+	return 0
 }
