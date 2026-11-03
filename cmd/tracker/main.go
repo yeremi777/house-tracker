@@ -146,7 +146,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	}()
 	defer site.Close()
 	log.Printf("dashboard at http://%s", listener.Addr())
-	curate(ctx, tr, sources, limits)
+	curate(ctx, tr, sources, limits, nil)
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
 		return err
@@ -196,14 +196,14 @@ func curationSources(cfg config) ([]tracker.Source, error) {
 }
 
 // curate runs one Curation per Source; a failing Source is logged and the others still run.
-func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, limits map[string]int) {
+func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, limits map[string]int, classifier tracker.Classifier) {
 	for _, src := range sources {
 		limit := limits[src.Name()]
 		if limit < 1 {
 			log.Printf("curation %s skipped: no limit configured", src.Name())
 			continue
 		}
-		report, err := tr.Curate(ctx, src, limit)
+		report, err := tr.Curate(ctx, src, limit, classifier)
 		log.Printf("curation %s: %d fetched, %d new, %d listings", report.Source, report.Fetched, report.New, report.Listings)
 		if err != nil {
 			log.Printf("curation %s stopped early: %v", src.Name(), err)

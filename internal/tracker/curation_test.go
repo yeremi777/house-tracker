@@ -53,7 +53,7 @@ func newest(t *testing.T, from, to int) []tracker.SourceItem {
 
 func (h *harness) curate(t *testing.T, src tracker.Source, limit int) tracker.CurationReport {
 	t.Helper()
-	report, err := h.tracker.Curate(context.Background(), src, limit)
+	report, err := h.tracker.Curate(context.Background(), src, limit, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestOneNumberFromTwoSourcesIsOneInboxEntry(t *testing.T) {
 
 func TestCurateRefusesANonPositiveLimit(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0); err == nil {
+	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0, nil); err == nil {
 		t.Error("Curate with limit 0 succeeded, want error")
 	}
 }

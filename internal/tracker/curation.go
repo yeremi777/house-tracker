@@ -5,10 +5,47 @@ import (
 	"fmt"
 )
 
-// SourceItem is one post or place from a Source; Listing is nil when the item has no WhatsApp number.
+// SourceItem is one post or place from a Source. A Source that reads its own Listings sets Listing;
+// a Source of free-text posts sets Post and leaves the reading to Curate. Neither means no WhatsApp number.
 type SourceItem struct {
 	ID      string
 	Listing *Listing
+	Post    *Post
+}
+
+// Post is a free-text social media post; HouseType is what its group or search is about.
+type Post struct {
+	Text      string
+	URL       string
+	HouseType HouseType
+}
+
+type Kind string
+
+const (
+	KindOffer  Kind = "offer"
+	KindSeeker Kind = "seeker"
+	KindOther  Kind = "other"
+)
+
+// PostToClassify is a post with the Indonesian mobile numbers found in its text.
+type PostToClassify struct {
+	Text   string
+	Phones []Phone
+}
+
+// Classification is what a Classifier read from one post; zero fields mean the post did not say.
+type Classification struct {
+	Kind       Kind
+	HouseType  HouseType
+	Price      *Price
+	Area       string
+	OwnerPhone Phone
+}
+
+// Classifier reads posts in one batch and returns one Classification per post, in order.
+type Classifier interface {
+	Classify(ctx context.Context, posts []PostToClassify) ([]Classification, error)
 }
 
 // Source pages through its items, newest first where the Source has an order, older pages after.
@@ -26,8 +63,9 @@ type CurationReport struct {
 	Listings int
 }
 
-// Curate takes up to limit unseen Source items from src, fetching at most five times limit.
-func (t *Tracker) Curate(ctx context.Context, src Source, limit int) (CurationReport, error) {
+// Curate takes up to limit unseen Source items from src, fetching at most five times limit,
+// and reads posts with phone numbers through classifier in batches of at most ten.
+func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {
 		return report, fmt.Errorf("curation limit for %s must be at least 1", report.Source)
