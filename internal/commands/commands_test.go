@@ -73,7 +73,7 @@ func setup(t *testing.T) (*tracker.Tracker, *tracker.Runner, *commands.Commands)
 
 func answer(t *testing.T, c *commands.Commands, text string) string {
 	t.Helper()
-	return c.Answer(context.Background(), text)
+	return c.Answer(context.Background(), text).Text
 }
 
 func TestWaitingListsWhoWaitsOnYouWithAWhatsAppLink(t *testing.T) {

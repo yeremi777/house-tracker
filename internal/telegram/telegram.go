@@ -46,6 +46,17 @@ func (b *Bot) Notify(ctx context.Context, text string) error {
 	return err
 }
 
+// Button is one inline button under a reply; Data comes back to the press handler when the operator taps it.
+type Button struct {
+	Text, Data string
+}
+
+// Reply is a message to the operator with optional rows of inline buttons.
+type Reply struct {
+	Text    string
+	Buttons [][]Button
+}
+
 // Command is one entry of the bot's command menu.
 type Command struct {
 	Name, Description string
@@ -61,8 +72,9 @@ type update struct {
 	} `json:"message"`
 }
 
-// Listen sets the command menu and answers the operator's chat until ctx ends; other chats are ignored.
-func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx context.Context, text string) string) error {
+// Listen sets the command menu, answers the operator's messages, and rewrites a message when one of its buttons is tapped,
+// until ctx ends; other chats are ignored.
+func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx context.Context, text string) Reply, press func(ctx context.Context, data string) Reply) error {
 	commands := make([]map[string]string, len(menu))
 	for i, c := range menu {
 		commands[i] = map[string]string{"command": c.Name, "description": c.Description}
@@ -96,7 +108,7 @@ func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx contex
 			if u.Message == nil || strconv.FormatInt(u.Message.Chat.ID, 10) != b.chatID {
 				continue
 			}
-			if err := b.Notify(ctx, answer(ctx, u.Message.Text)); err != nil {
+			if err := b.Notify(ctx, answer(ctx, u.Message.Text).Text); err != nil {
 				log.Printf("answer telegram command: %v", err)
 			}
 		}

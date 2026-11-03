@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yeremi777/house-tracker/internal/telegram"
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
@@ -70,7 +71,7 @@ func (c *Commands) dashboardLinks() string {
 func (c *Commands) Menu() []MenuItem { return menu }
 
 // Answer replies to one message; anything that is not a known command gets the command list.
-func (c *Commands) Answer(ctx context.Context, text string) string {
+func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 	var (
 		command string
 		args    []string
@@ -100,9 +101,14 @@ func (c *Commands) Answer(ctx context.Context, text string) string {
 		reply = help()
 	}
 	if err != nil {
-		return "That failed: " + err.Error()
+		return telegram.Reply{Text: "That failed: " + err.Error()}
 	}
-	return reply
+	return telegram.Reply{Text: reply}
+}
+
+// Press answers a tap on one of the buttons under a /curation reply with the rewritten message.
+func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
+	return telegram.Reply{Text: "not implemented"}
 }
 
 func help() string {

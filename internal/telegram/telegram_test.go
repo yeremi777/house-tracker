@@ -119,9 +119,9 @@ func TestListenAnswersOnlyTheOperatorsChat(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- bot.Listen(ctx, []telegram.Command{{Name: "waiting", Description: "Owners waiting"}}, func(_ context.Context, text string) string {
-			return "answer to " + text
-		})
+		done <- bot.Listen(ctx, []telegram.Command{{Name: "waiting", Description: "Owners waiting"}}, func(_ context.Context, text string) telegram.Reply {
+			return telegram.Reply{Text: "answer to " + text}
+		}, func(context.Context, string) telegram.Reply { return telegram.Reply{} })
 	}()
 	next := func(what string, ch <-chan float64) float64 {
 		select {

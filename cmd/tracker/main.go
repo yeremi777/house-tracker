@@ -166,7 +166,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	for _, m := range answers.Menu() {
 		menu = append(menu, telegram.Command{Name: m.Command, Description: m.Description})
 	}
-	go bot.Listen(ctx, menu, answers.Answer)
+	go bot.Listen(ctx, menu, answers.Answer, answers.Press)
 	if tracked, err := tr.TrackKnownLandlords(ctx); err != nil {
 		log.Printf("track existing chats with a listing: %v", err)
 	} else if tracked > 0 {
