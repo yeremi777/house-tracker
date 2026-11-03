@@ -17,8 +17,8 @@ A local web page where you choose which Contacts get an Opener.
 - A number whose every Listing costs more than the Budget does not show.
 - Set a Budget on the page and press **Filter** to see the Inbox at that Budget. Nothing is fetched again.
 - The Queue keeps its Contacts when the tracker stops. They get their Openers after the next start.
-- The dashboard listens on a loopback address only, such as `127.0.0.1`. It opens on the laptop that runs the tracker, nowhere else.
+- The dashboard listens on a loopback or private address only, such as `127.0.0.1` or the VPN IP. It opens on the laptop that runs the tracker, or over its VPN.
 
 ## Use
 
-Open `http://127.0.0.1:8080` while `make run` runs. Settings: `dashboard` in `config.json` (address and default Budget).
+Open `http://10.10.0.39:8080` while `make run` runs. Settings: `dashboard` in `config.json` (address and default Budget).

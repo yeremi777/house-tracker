@@ -57,14 +57,14 @@ func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	return mux, nil
 }
 
-// Listen binds addr after checking that it is a loopback address.
+// Listen binds addr after checking that it is a loopback or private address, such as a VPN IP.
 func Listen(addr string) (net.Listener, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("dashboard address %q: %w", addr, err)
 	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return nil, fmt.Errorf("dashboard address %q must be a loopback IP such as 127.0.0.1", addr)
+	if ip := net.ParseIP(host); ip == nil || !(ip.IsLoopback() || ip.IsPrivate()) {
+		return nil, fmt.Errorf("dashboard address %q must be a loopback or private IP such as 127.0.0.1 or a VPN IP", addr)
 	}
 	return net.Listen("tcp", addr)
 }

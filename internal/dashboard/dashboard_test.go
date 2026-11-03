@@ -210,12 +210,17 @@ func TestEventsStreamAChangeWhenAListingArrives(t *testing.T) {
 	t.Fatalf("no change event for the listing; stream = %q, err = %v", got, lines.Err())
 }
 
-func TestListenBindsOnlyLoopbackAddresses(t *testing.T) {
-	for _, addr := range []string{"0.0.0.0:0", ":0", "192.168.1.5:8080", "localhost:0", "garbage"} {
+func TestListenBindsOnlyLoopbackOrPrivateAddresses(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:0", ":0", "[::]:0", "8.8.8.8:8080", "localhost:0", "garbage"} {
 		if l, err := dashboard.Listen(addr); err == nil {
 			l.Close()
 			t.Errorf("Listen(%q) succeeded, want refusal", addr)
 		}
+	}
+	if l, err := dashboard.Listen("10.255.255.1:0"); err == nil {
+		l.Close()
+	} else if strings.Contains(err.Error(), "must be") {
+		t.Errorf("Listen refused a private address: %v", err)
 	}
 	l, err := dashboard.Listen("127.0.0.1:0")
 	if err != nil {

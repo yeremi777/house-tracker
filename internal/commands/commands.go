@@ -32,7 +32,7 @@ var menu = []MenuItem{
 	{"waiting", "Owners waiting for your reply"},
 	{"chats", "Latest contacts and their state"},
 	{"inbox", "Listings waiting for approval, with post links"},
-	{"dashboard", "Dashboard link (opens on the laptop)"},
+	{"dashboard", "Dashboard link (opens on the laptop or over the VPN)"},
 	{"help", "List the commands"},
 }
 
@@ -63,7 +63,7 @@ func (c *Commands) Answer(ctx context.Context, text string) string {
 	case "/inbox":
 		reply, err = c.inbox(ctx)
 	case "/dashboard":
-		reply = "Dashboard: " + c.dashboardURL + "\nIt opens only on the laptop running the tracker."
+		reply = "Dashboard: " + c.dashboardURL + "\nIt opens on the laptop running the tracker or over its VPN."
 	default:
 		reply = help()
 	}

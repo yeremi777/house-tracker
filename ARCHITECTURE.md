@@ -28,5 +28,5 @@ House Tracker is a single-operator service that runs on the operator's laptop. I
 - A Source item is read once, keyed by its Source and its Source's own id.
 - A classifier failure never drops a post; the post reaches the Inbox unclassified.
 - The Budget filters the Inbox and never what a Curation keeps.
-- The dashboard binds only a loopback address, and the bot answers only the configured chat.
+- The dashboard binds only a loopback or private address, such as the VPN IP, and the bot answers only the configured chat.
 - No credential appears in an error or a log line.
