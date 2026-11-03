@@ -28,7 +28,7 @@ type Notifier interface {
 	Notify(ctx context.Context, text string) error
 }
 
-// Policy limits when Openers go out and when reminders fire, in WIB hours.
+// Policy limits when Openers go out, in WIB hours.
 type Policy struct {
 	DailyCap     int
 	GapMin       time.Duration
@@ -37,9 +37,6 @@ type Policy struct {
 	TypingMax    time.Duration
 	SendFrom     int
 	SendUntil    int
-	RemindEvery  time.Duration
-	RemindFrom   int
-	RemindUntil  int
 	PollInterval time.Duration
 }
 
@@ -53,10 +50,6 @@ func (p Policy) validate() error {
 		return errors.New("typing must satisfy 0 <= min <= max")
 	case p.SendFrom < 0 || p.SendFrom >= p.SendUntil || p.SendUntil > 24:
 		return errors.New("send window must satisfy 0 <= from < until <= 24")
-	case p.RemindFrom < 0 || p.RemindFrom >= p.RemindUntil || p.RemindUntil > 24:
-		return errors.New("remind window must satisfy 0 <= from < until <= 24")
-	case p.RemindEvery <= 0:
-		return errors.New("remind interval must be positive")
 	case p.PollInterval <= 0:
 		return errors.New("poll interval must be positive")
 	}
@@ -73,7 +66,7 @@ type Runner struct {
 	started  time.Time
 
 	mu     sync.Mutex
-	missed []Waiting
+	missed []Phone
 }
 
 func NewRunner(t *Tracker, wa WhatsApp, n Notifier, p Policy) (*Runner, error) {
@@ -223,15 +216,15 @@ func (r *Runner) Receive(ctx context.Context, m Message) error {
 	if m.At.Before(r.started) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if !slices.ContainsFunc(r.missed, func(w Waiting) bool { return w.Phone == m.Phone }) {
-			r.missed = append(r.missed, Waiting{Phone: m.Phone, Name: name, Since: m.At})
+		if !slices.Contains(r.missed, m.Phone) {
+			r.missed = append(r.missed, m.Phone)
 		}
 		return nil
 	}
 	if err := r.notifier.Notify(ctx, replyAlert(name, m)); err != nil {
 		return fmt.Errorf("alert reply from %s: %w", m.Phone, err)
 	}
-	return r.tracker.markAlerted(ctx, []Phone{m.Phone}, r.tracker.clock.Now())
+	return nil
 }
 
 func displayName(name string, phone Phone) string {
@@ -253,57 +246,31 @@ func replyAlert(name string, m Message) string {
 	return fmt.Sprintf("%s replied:\n%s\n%s", displayName(name, m.Phone), text, waLink(m.Phone))
 }
 
-// CatchUpDone sends one summary of the replies that arrived while the service was off.
+// CatchUpDone sends one line asking the operator to check /waiting when Contacts who replied while the service was off
+// are still Waiting on you.
 func (r *Runner) CatchUpDone(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.missed) == 0 {
 		return nil
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s replied while you were away:", contacts(len(r.missed)))
-	for _, w := range r.missed {
-		fmt.Fprintf(&b, "\n- %s %s", displayName(w.Name, w.Phone), waLink(w.Phone))
-	}
-	if err := r.notifier.Notify(ctx, b.String()); err != nil {
-		return fmt.Errorf("alert missed replies: %w", err)
-	}
-	if err := r.tracker.markAlerted(ctx, phonesOf(r.missed), r.tracker.clock.Now()); err != nil {
-		return err
-	}
-	r.missed = nil
-	return nil
-}
-
-// Remind repeats the alert for Contacts still Waiting on you.
-func (r *Runner) Remind(ctx context.Context) error {
-	now := r.tracker.clock.Now()
-	if hour := now.In(wib).Hour(); hour < r.policy.RemindFrom || hour >= r.policy.RemindUntil {
-		return nil
-	}
 	waiting, err := r.tracker.WaitingOnYou(ctx)
 	if err != nil {
 		return err
 	}
-	due := slices.DeleteFunc(waiting, func(w Waiting) bool {
-		lastNudge := w.Since
-		if w.lastAlerted.After(lastNudge) {
-			lastNudge = w.lastAlerted
+	still := 0
+	for _, w := range waiting {
+		if slices.Contains(r.missed, w.Phone) {
+			still++
 		}
-		return now.Sub(lastNudge) < r.policy.RemindEvery
-	})
-	if len(due) == 0 {
-		return nil
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "reminder: %s waiting on you", contacts(len(due)))
-	for _, w := range due {
-		fmt.Fprintf(&b, "\n- %s since %s %s", displayName(w.Name, w.Phone), clockTime(w.Since, now), waLink(w.Phone))
+	if still > 0 {
+		if err := r.notifier.Notify(ctx, contacts(still)+" replied while the tracker was off. Send /waiting to see them."); err != nil {
+			return fmt.Errorf("alert missed replies: %w", err)
+		}
 	}
-	if err := r.notifier.Notify(ctx, b.String()); err != nil {
-		return fmt.Errorf("send reminder: %w", err)
-	}
-	return r.tracker.markAlerted(ctx, phonesOf(due), now)
+	r.missed = nil
+	return nil
 }
 
 // LoggedOut alerts the operator that the account unlinked this device.
@@ -317,21 +284,4 @@ func contacts(n int) string {
 		return "1 contact"
 	}
 	return fmt.Sprintf("%d contacts", n)
-}
-
-func phonesOf(ws []Waiting) []Phone {
-	phones := make([]Phone, len(ws))
-	for i, w := range ws {
-		phones[i] = w.Phone
-	}
-	return phones
-}
-
-// clockTime shows t in WIB, with the date when it is not today.
-func clockTime(t, now time.Time) string {
-	t, now = t.In(wib), now.In(wib)
-	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
-		return t.Format("15:04")
-	}
-	return t.Format("2 Jan 15:04")
 }

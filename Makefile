@@ -18,7 +18,7 @@ pair: build ## Link WhatsApp: make pair NUMBER=08xxxxxxxxxx
 	@[ -n "$(NUMBER)" ] || { echo "usage: make pair NUMBER=08xxxxxxxxxx"; exit 1; }
 	./$(BIN) pair $(NUMBER)
 
-run: build ## Start the tracker until Ctrl+C; curate from the dashboard or /curate
+run: build ## Start the tracker until Ctrl+C; curate from the dashboard or /curation on Telegram
 	@[ -f .env ] || { echo ".env is missing: run make setup and fill in the keys"; exit 1; }
 	set -a; . ./.env; set +a; $(AWAKE) ./$(BIN) run
 

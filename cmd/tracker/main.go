@@ -166,7 +166,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	for _, m := range answers.Menu() {
 		menu = append(menu, telegram.Command{Name: m.Command, Description: m.Description})
 	}
-	go bot.Listen(ctx, menu, answers.Answer)
+	go bot.Listen(ctx, menu, answers.Answer, answers.Press)
 	if tracked, err := tr.TrackKnownLandlords(ctx); err != nil {
 		log.Printf("track existing chats with a listing: %v", err)
 	} else if tracked > 0 {
@@ -183,7 +183,6 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	err = wa.Run(ctx, tr, runner, func() {
 		log.Print("connected to whatsapp; Ctrl+C stops the tracker")
 		go sendLoop(ctx, runner, policy.PollInterval)
-		go remindLoop(ctx, runner)
 	})
 	if err != nil && !errors.Is(err, tracker.ErrLoggedOut) {
 		if notifyErr := bot.Notify(context.Background(), "tracker stopped: "+err.Error()); notifyErr != nil {
@@ -276,21 +275,6 @@ func sendLoop(ctx context.Context, r *tracker.Runner, poll time.Duration) {
 		// Go timers pause while the laptop sleeps, so waits run in poll-sized steps.
 		if sleep(ctx, min(time.Until(next), poll)) != nil {
 			return
-		}
-	}
-}
-
-func remindLoop(ctx context.Context, r *tracker.Runner) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := r.Remind(ctx); err != nil {
-				log.Printf("remind: %v", err)
-			}
 		}
 	}
 }

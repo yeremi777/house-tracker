@@ -22,11 +22,6 @@ type config struct {
 		UntilHour    int      `json:"until_hour"`
 		PollInterval duration `json:"poll_interval"`
 	} `json:"send"`
-	Remind struct {
-		Every     duration `json:"every"`
-		FromHour  int      `json:"from_hour"`
-		UntilHour int      `json:"until_hour"`
-	} `json:"remind"`
 	Dashboard struct {
 		Addresses []string `json:"addresses"`
 		Budget    int64    `json:"budget"`
@@ -99,9 +94,6 @@ func (c config) policy() tracker.Policy {
 		TypingMax:    time.Duration(c.Send.TypingMax),
 		SendFrom:     c.Send.FromHour,
 		SendUntil:    c.Send.UntilHour,
-		RemindEvery:  time.Duration(c.Remind.Every),
-		RemindFrom:   c.Remind.FromHour,
-		RemindUntil:  c.Remind.UntilHour,
 		PollInterval: time.Duration(c.Send.PollInterval),
 	}
 }

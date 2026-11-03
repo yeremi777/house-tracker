@@ -37,8 +37,21 @@ func Open(ctx context.Context, db *sql.DB) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load whatsapp session: %w", err)
 	}
-	return &Client{cli: whatsmeow.NewClient(device, waLog.Stdout("whatsapp", "WARN", true))}, nil
+	return &Client{cli: whatsmeow.NewClient(device, quietClose{waLog.Stdout("whatsapp", "WARN", true)})}, nil
 }
+
+// quietClose drops the warning whatsmeow logs when WhatsApp's server drops the connection instead of answering its close frame,
+// which it does on every disconnect.
+type quietClose struct{ waLog.Logger }
+
+func (q quietClose) Warnf(msg string, args ...any) {
+	if strings.HasPrefix(msg, "Error sending close to websocket") {
+		return
+	}
+	q.Logger.Warnf(msg, args...)
+}
+
+func (q quietClose) Sub(module string) waLog.Logger { return quietClose{q.Logger.Sub(module)} }
 
 // Pair links this device by pairing code and returns once the existing chats are recorded.
 func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Tracker, show func(code string)) error {
@@ -135,7 +148,7 @@ func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner
 			c.recordHistory(ctx, tr, e)
 		case *events.OfflineSyncCompleted:
 			if err := r.CatchUpDone(ctx); err != nil {
-				log.Printf("summarize missed replies: %v", err)
+				log.Printf("tell the operator about missed replies: %v", err)
 			}
 		case *events.LoggedOut:
 			stop(r.LoggedOut(ctx))
@@ -150,11 +163,13 @@ func (c *Client) Run(ctx context.Context, tr *tracker.Tracker, r *tracker.Runner
 	if err := c.cli.Connect(); err != nil {
 		return fmt.Errorf("connect to whatsapp: %w", err)
 	}
-	defer c.cli.Disconnect()
 	select {
 	case <-ctx.Done():
+		c.cli.Disconnect()
+		log.Print("disconnected from whatsapp")
 		return nil
 	case err := <-fatal:
+		c.cli.Disconnect()
 		return err
 	}
 }

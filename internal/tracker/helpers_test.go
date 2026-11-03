@@ -108,9 +108,6 @@ func testPolicy() tracker.Policy {
 		TypingMax:    0,
 		SendFrom:     8,
 		SendUntil:    20,
-		RemindEvery:  30 * time.Minute,
-		RemindFrom:   8,
-		RemindUntil:  21,
 		PollInterval: 30 * time.Second,
 	}
 }

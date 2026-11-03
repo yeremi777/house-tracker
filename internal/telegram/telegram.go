@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -46,23 +47,45 @@ func (b *Bot) Notify(ctx context.Context, text string) error {
 	return err
 }
 
+// Button is one inline button under a reply; Data comes back to the press handler when the operator taps it.
+type Button struct {
+	Text, Data string
+}
+
+// Reply is a message to the operator with optional rows of inline buttons.
+type Reply struct {
+	Text    string
+	Buttons [][]Button
+}
+
 // Command is one entry of the bot's command menu.
 type Command struct {
 	Name, Description string
 }
 
+type chat struct {
+	ID int64 `json:"id"`
+}
+
 type update struct {
 	UpdateID int64 `json:"update_id"`
 	Message  *struct {
-		Chat struct {
-			ID int64 `json:"id"`
-		} `json:"chat"`
+		Chat chat   `json:"chat"`
 		Text string `json:"text"`
 	} `json:"message"`
+	CallbackQuery *struct {
+		ID      string `json:"id"`
+		Data    string `json:"data"`
+		Message *struct {
+			MessageID int64 `json:"message_id"`
+			Chat      chat  `json:"chat"`
+		} `json:"message"`
+	} `json:"callback_query"`
 }
 
-// Listen sets the command menu and answers the operator's chat until ctx ends; other chats are ignored.
-func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx context.Context, text string) string) error {
+// Listen sets the command menu, answers the operator's messages, and rewrites a message when one of its buttons is tapped,
+// until ctx ends; other chats are ignored.
+func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx context.Context, text string) Reply, press func(ctx context.Context, data string) Reply) error {
 	commands := make([]map[string]string, len(menu))
 	for i, c := range menu {
 		commands[i] = map[string]string{"command": c.Name, "description": c.Description}
@@ -72,7 +95,7 @@ func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx contex
 	}
 	var offset int64
 	for ctx.Err() == nil {
-		payload, err := b.call(ctx, b.poller, "getUpdates", map[string]any{"offset": offset, "timeout": pollSeconds, "allowed_updates": []string{"message"}})
+		payload, err := b.call(ctx, b.poller, "getUpdates", map[string]any{"offset": offset, "timeout": pollSeconds, "allowed_updates": []string{"message", "callback_query"}})
 		if err != nil {
 			if ctx.Err() != nil {
 				break
@@ -93,15 +116,55 @@ func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx contex
 		}
 		for _, u := range got.Result {
 			offset = u.UpdateID + 1
-			if u.Message == nil || strconv.FormatInt(u.Message.Chat.ID, 10) != b.chatID {
-				continue
-			}
-			if err := b.Notify(ctx, answer(ctx, u.Message.Text)); err != nil {
-				log.Printf("answer telegram command: %v", err)
+			switch {
+			case u.Message != nil && b.isOperator(u.Message.Chat):
+				if err := b.send(ctx, answer(ctx, u.Message.Text)); err != nil {
+					log.Printf("answer telegram command: %v", err)
+				}
+			case u.CallbackQuery != nil && u.CallbackQuery.Message != nil && b.isOperator(u.CallbackQuery.Message.Chat):
+				b.rewrite(ctx, u.CallbackQuery.Message.MessageID, press(ctx, u.CallbackQuery.Data))
+				if _, err := b.call(ctx, b.client, "answerCallbackQuery", map[string]any{"callback_query_id": u.CallbackQuery.ID}); err != nil {
+					log.Printf("acknowledge a telegram button: %v", err)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+func (b *Bot) isOperator(c chat) bool {
+	return strconv.FormatInt(c.ID, 10) == b.chatID
+}
+
+// send posts a reply with its buttons as plain text.
+func (b *Bot) send(ctx context.Context, r Reply) error {
+	body := map[string]any{"chat_id": b.chatID, "text": r.Text}
+	if len(r.Buttons) > 0 {
+		body["reply_markup"] = keyboard(r.Buttons)
+	}
+	_, err := b.call(ctx, b.client, "sendMessage", body)
+	return err
+}
+
+// rewrite replaces the text and buttons of a message the bot sent.
+func (b *Bot) rewrite(ctx context.Context, messageID int64, r Reply) {
+	_, err := b.call(ctx, b.client, "editMessageText", map[string]any{
+		"chat_id": b.chatID, "message_id": messageID, "text": r.Text, "reply_markup": keyboard(r.Buttons),
+	})
+	// Telegram refuses an edit that changes nothing; the message already shows the reply.
+	if err != nil && !strings.Contains(err.Error(), "message is not modified") {
+		log.Printf("rewrite a telegram message: %v", err)
+	}
+}
+
+func keyboard(rows [][]Button) map[string]any {
+	keys := make([][]map[string]string, len(rows))
+	for i, row := range rows {
+		for _, button := range row {
+			keys[i] = append(keys[i], map[string]string{"text": button.Text, "callback_data": button.Data})
+		}
+	}
+	return map[string]any{"inline_keyboard": keys}
 }
 
 // call posts body to a Bot API method; errors never carry the token.

@@ -1,7 +1,7 @@
 # house-tracker
 
 ## Goal
-A Go service, started by hand on the operator's laptop, that curates kost and kontrakan Listings in Jakarta from Google Maps, public Facebook groups, and Threads, sends one approved Opener per Contact from the operator's own WhatsApp number, and alerts the operator on Telegram whenever a Contact is Waiting on you.
+A Go service, started by hand on the operator's laptop, that curates kost and kontrakan Listings in Jakarta from Google Maps, public Facebook groups, and Threads, sends one approved Opener per Contact from the operator's own WhatsApp number, and alerts the operator on Telegram when a Contact replies.
 
 ## Non-goals
 - No WhatsApp Business Cloud API (see `docs/adr/0001-personal-number-linked-device.md`).
@@ -34,8 +34,8 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-7: A Contact is Waiting on you exactly when its latest stored message is incoming.
 - AC-8: A WhatsApp location message, or a reply containing a `maps.app.goo.gl`, `goo.gl/maps`, or `google.com/maps` link, stores a location for that Contact.
 - AC-9: The service never marks a message as read.
-- AC-10: An incoming message from a Contact sends one Telegram message with the Contact's name, the reply text, and a `wa.me` link; replies delivered while the service was off send one summary message on start instead.
-- AC-11: While a Contact stays Waiting on you, a Telegram reminder repeats every configured interval (default 30 min), only between 08:00 and 21:00 Asia/Jakarta.
+- AC-10: An incoming message from a Contact sends one Telegram message with the Contact's name, the reply text, and a `wa.me` link; replies delivered while the service was off send one message on start that asks the operator to check `/waiting`.
+- AC-11: The tracker sends no repeated reminders; `/waiting` lists the Contacts Waiting on you on request.
 - AC-12: A logout or lost WhatsApp session sends a Telegram alert and exits with a non-zero status.
 - AC-38: A message in either direction with a number that has a Listing and is not a Contact makes it a Contact with status `sent` and `reached_by` `you`, with no Opener; its replies are alerted like any Contact's, and a number with no Listing stays a known chat.
 - AC-39: After each Curation, every known chat whose number has a Listing becomes a Contact reached by you, and a Listing added by hand for a known chat makes it one at once; the conversation list and `/chats` mark these Contacts "by you".

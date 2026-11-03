@@ -114,8 +114,7 @@ func TestNewRunnerRefusesAnInvalidPolicy(t *testing.T) {
 		"zero cap":          func(p *tracker.Policy) { p.DailyCap = 0 },
 		"gap min above max": func(p *tracker.Policy) { p.GapMin = 10 * time.Minute },
 		"empty send window": func(p *tracker.Policy) { p.SendFrom = 20 },
-		"window past 24":    func(p *tracker.Policy) { p.RemindUntil = 25 },
-		"zero remind":       func(p *tracker.Policy) { p.RemindEvery = 0 },
+		"window past 24":    func(p *tracker.Policy) { p.SendUntil = 25 },
 		"zero poll":         func(p *tracker.Policy) { p.PollInterval = 0 },
 	} {
 		policy := testPolicy()

@@ -1,16 +1,16 @@
 # Architecture
 
 ## What this is
-House Tracker is a single-operator service that runs on the operator's laptop. It curates kost and kontrakan Listings in Jakarta from social media and maps. It sends each approved Contact one Opener from the operator's own WhatsApp number. It alerts the operator on Telegram while any Contact is Waiting on you.
+House Tracker is a single-operator service that runs on the operator's laptop. It curates kost and kontrakan Listings in Jakarta from social media and maps. It sends each approved Contact one Opener from the operator's own WhatsApp number. It alerts the operator on Telegram when a Contact replies.
 
 ## Modules
-- **tracker**: owns Contacts, Listings, Link-only Listings, the Inbox, Checked, the Queue, Curation with its Source switches, and every rule about Openers, reminders, and alerts. It is the only module that writes the tracker's tables.
+- **tracker**: owns Contacts, Listings, Link-only Listings, the Inbox, Checked, the Queue, Curation with its Source switches, and every rule about Openers and alerts. It is the only module that writes the tracker's tables.
 - **whatsapp**: the operator's account as a linked device; turns WhatsApp events into Messages and known chats.
 - **social**: Facebook groups and Threads keyword searches as Sources of posts.
 - **places**: Google Maps as a Source of Listings.
 - **llm**: reads posts into Classifications through an OpenAI-compatible endpoint.
 - **telegram**: delivers alerts to the operator's chat and reads commands from it.
-- **commands**: answers the operator's chat commands from tracker state, including the Source switches and Curate now.
+- **commands**: answers the operator's chat commands from tracker state, including the Source switches, Curate now, a confirmed Queue from the Inbox, and the step-by-step Add listing form.
 - **dashboard**: the web page over the Inbox, Checked, Curation, the Queue, and conversations.
 - **cmd/tracker**: settings, credentials, and wiring.
 

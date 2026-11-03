@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
-	"math"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -107,16 +107,53 @@ func (d *dashboard) fail(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
+// perPage is how many cards one section of the Inbox or Checked shows at a time.
+const perPage = 5
+
+// page is one page of a section: its items, where they sit among all of them, and links to the pages around it.
+type page[T any] struct {
+	Items              []T
+	Total, First, Last int
+	Prev, Next         string
+}
+
+// pageOf cuts items to the page that query names under key; a page past the end is the last page,
+// and links keep every other query value and return to the section with the id anchor.
+func pageOf[T any](items []T, query url.Values, key, anchor string) page[T] {
+	pages := max(1, (len(items)+perPage-1)/perPage)
+	n, err := strconv.Atoi(query.Get(key))
+	if err != nil || n < 1 {
+		n = 1
+	}
+	n = min(n, pages)
+	start, end := (n-1)*perPage, min(n*perPage, len(items))
+	link := func(to int) string {
+		q := maps.Clone(query)
+		q.Set(key, strconv.Itoa(to))
+		return "?" + q.Encode() + "#" + anchor
+	}
+	p := page[T]{Items: items[start:end], Total: len(items), First: start + 1, Last: end}
+	if n > 1 {
+		p.Prev = link(n - 1)
+	}
+	if n < pages {
+		p.Next = link(n + 1)
+	}
+	return p
+}
+
 type inboxPage struct {
-	Budget int64
-	Inbox  tracker.Inbox
-	Errors []string
+	Budget       int64
+	InBudget     page[tracker.InboxEntry]
+	UnknownPrice page[tracker.InboxEntry]
+	LinkOnly     page[tracker.Listing]
+	Errors       []string
 }
 
 func (d *dashboard) inbox(w http.ResponseWriter, r *http.Request) {
 	budget := d.budget
 	if raw := r.URL.Query().Get("budget"); raw != "" {
-		p, err := parsePrice(raw)
+		p, err := tracker.ParsePrice(raw)
 		if err != nil || p == 0 {
 			http.Error(w, fmt.Sprintf("budget %q is not a rupiah amount", raw), http.StatusBadRequest)
 			return
@@ -136,7 +173,14 @@ func (d *dashboard) showInbox(w http.ResponseWriter, r *http.Request, budget int
 	if len(problems) > 0 {
 		status = http.StatusBadRequest
 	}
-	d.render(w, status, "inbox", inboxPage{Budget: budget, Inbox: in, Errors: problems})
+	q := r.URL.Query()
+	d.render(w, status, "inbox", inboxPage{
+		Budget:       budget,
+		InBudget:     pageOf(in.InBudget, q, "in_budget", "in-budget"),
+		UnknownPrice: pageOf(in.UnknownPrice, q, "unknown_price", "unknown-price"),
+		LinkOnly:     pageOf(in.LinkOnly, q, "link_only", "link-only"),
+		Errors:       problems,
+	})
 }
 
 // eachPhone applies act to every selected Inbox number.
@@ -184,7 +228,8 @@ func (d *dashboard) markDone(w http.ResponseWriter, r *http.Request) {
 }
 
 type checkedPage struct {
-	Checked tracker.Checked
+	Skipped page[tracker.InboxEntry]
+	Done    page[tracker.Listing]
 	Errors  []string
 }
 
@@ -202,7 +247,8 @@ func (d *dashboard) showChecked(w http.ResponseWriter, r *http.Request, problems
 	if len(problems) > 0 {
 		status = http.StatusBadRequest
 	}
-	d.render(w, status, "checked", checkedPage{Checked: c, Errors: problems})
+	q := r.URL.Query()
+	d.render(w, status, "checked", checkedPage{Skipped: pageOf(c.Skipped, q, "checked_skipped", "skipped"), Done: pageOf(c.Done, q, "checked_done", "done"), Errors: problems})
 }
 
 func (d *dashboard) undo(w http.ResponseWriter, r *http.Request) {
@@ -361,7 +407,7 @@ func (f listingForm) listing() (tracker.Listing, error) {
 	if err != nil {
 		return tracker.Listing{}, err
 	}
-	price, err := parsePrice(f.Price)
+	price, err := tracker.ParsePrice(f.Price)
 	if err != nil {
 		return tracker.Listing{}, err
 	}
@@ -416,36 +462,6 @@ func (d *dashboard) events(w http.ResponseWriter, r *http.Request) {
 		}
 		flusher.Flush()
 	}
-}
-
-// parsePrice reads rupiah amounts such as "1.300.000" or "1,3jt"; empty means unknown.
-func parsePrice(raw string) (int64, error) {
-	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), " ", ""))
-	if s == "" {
-		return 0, nil
-	}
-	s = strings.TrimPrefix(s, "rp")
-	var rupiah int64
-	if number, ok := strings.CutSuffix(s, "juta"); ok || strings.HasSuffix(s, "jt") {
-		if !ok {
-			number = strings.TrimSuffix(s, "jt")
-		}
-		millions, err := strconv.ParseFloat(strings.ReplaceAll(number, ",", "."), 64)
-		if err != nil {
-			return 0, fmt.Errorf("price %q is not a rupiah amount", raw)
-		}
-		rupiah = int64(math.Round(millions * 1_000_000))
-	} else {
-		n, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "").Replace(s), 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("price %q is not a rupiah amount", raw)
-		}
-		rupiah = n
-	}
-	if rupiah <= 0 {
-		return 0, fmt.Errorf("price %q must be above zero", raw)
-	}
-	return rupiah, nil
 }
 
 func rupiah(n int64) string {

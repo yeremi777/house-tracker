@@ -65,10 +65,9 @@ type Conversation struct {
 }
 
 type Waiting struct {
-	Phone       Phone
-	Name        string
-	Since       time.Time
-	lastAlerted time.Time
+	Phone Phone
+	Name  string
+	Since time.Time
 }
 
 //go:embed schema.sql
@@ -170,7 +169,7 @@ func (t *Tracker) Conversation(ctx context.Context, phone Phone) (Conversation, 
 // WaitingOnYou lists Contacts whose latest message came from the owner, oldest first.
 func (t *Tracker) WaitingOnYou(ctx context.Context) ([]Waiting, error) {
 	rows, err := t.db.QueryContext(ctx, `
-		SELECT c.phone, c.name, MIN(m.at), COALESCE(c.last_alerted_at, 0)
+		SELECT c.phone, c.name, MIN(m.at)
 		FROM contact c
 		JOIN message m ON m.phone = c.phone AND m.direction = 'in'
 		WHERE m.at > COALESCE((SELECT MAX(o.at) FROM message o WHERE o.phone = c.phone AND o.direction = 'out'), 0)
@@ -183,14 +182,13 @@ func (t *Tracker) WaitingOnYou(ctx context.Context) ([]Waiting, error) {
 	var waiting []Waiting
 	for rows.Next() {
 		var (
-			w                  Waiting
-			sinceMs, alertedMs int64
+			w       Waiting
+			sinceMs int64
 		)
-		if err := rows.Scan(&w.Phone.e164, &w.Name, &sinceMs, &alertedMs); err != nil {
+		if err := rows.Scan(&w.Phone.e164, &w.Name, &sinceMs); err != nil {
 			return nil, err
 		}
 		w.Since = time.UnixMilli(sinceMs)
-		w.lastAlerted = time.UnixMilli(alertedMs)
 		waiting = append(waiting, w)
 	}
 	return waiting, rows.Err()
@@ -327,15 +325,6 @@ func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, is
 	}
 	t.publish(m.Phone)
 	return name, true, nil
-}
-
-func (t *Tracker) markAlerted(ctx context.Context, phones []Phone, at time.Time) error {
-	for _, p := range phones {
-		if _, err := t.db.ExecContext(ctx, `UPDATE contact SET last_alerted_at = ? WHERE phone = ?`, at.UnixMilli(), p.e164); err != nil {
-			return fmt.Errorf("mark %s alerted: %w", p, err)
-		}
-	}
-	return nil
 }
 
 // publish notifies each subscriber of a change, dropping it for a subscriber that lags.
