@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -123,10 +125,95 @@ func (c *Curator) Switch(ctx context.Context, name string, on bool) error {
 
 // Start begins a Curation of the switched-on Sources in the background and names them; Telegram hears when it ends.
 func (c *Curator) Start() ([]string, error) {
-	return nil, errors.New("not implemented")
+	states, err := c.Sources(c.ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last != nil && c.last.Running {
+		return nil, fmt.Errorf("%w since %s", ErrCurationRunning, c.last.Started.In(wib).Format("15:04"))
+	}
+	var picked []CuratorSource
+	for i, s := range states {
+		if s.On {
+			picked = append(picked, c.sources[i])
+		}
+	}
+	if len(picked) == 0 {
+		return nil, ErrNoSourceOn
+	}
+	run := &CurationRun{Started: c.tracker.clock.Now(), Running: true}
+	for _, s := range picked {
+		run.Sources = append(run.Sources, s.Name)
+	}
+	c.last = run
+	go c.curate(run, picked)
+	c.tracker.publish(Phone{})
+	return slices.Clone(run.Sources), nil
 }
 
 // Last is the running or latest Curation since the tracker started; false when there was none.
 func (c *Curator) Last() (CurationRun, bool) {
-	return CurationRun{}, false
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last == nil {
+		return CurationRun{}, false
+	}
+	last := *c.last
+	last.Sources = slices.Clone(last.Sources)
+	last.Runs = slices.Clone(last.Runs)
+	return last, true
+}
+
+// curate reads unclassified posts again, then each picked Source, and tells the operator what each did.
+func (c *Curator) curate(run *CurationRun, picked []CuratorSource) {
+	reread, rereadErr := c.tracker.ReadUnclassified(c.ctx, c.classifier)
+	for _, s := range picked {
+		report, err := c.tracker.Curate(c.ctx, s.Source, c.limits[s.Name], c.maxAge, c.classifier)
+		c.mu.Lock()
+		run.Runs = append(run.Runs, SourceRun{CurationReport: report, Stopped: err})
+		c.mu.Unlock()
+		c.tracker.publish(Phone{})
+	}
+	c.mu.Lock()
+	run.Running = false
+	summary := curationSummary(*run, reread, rereadErr, c.maxAge)
+	c.mu.Unlock()
+	c.tracker.publish(Phone{})
+	log.Print(summary)
+	if err := c.notifier.Notify(c.ctx, summary); err != nil {
+		log.Printf("tell the operator the curation is done: %v", err)
+	}
+}
+
+// curationSummary is one line per Source, with what stopped it or left its posts unclassified.
+func curationSummary(run CurationRun, reread ReReadReport, rereadErr error, maxAge time.Duration) string {
+	var b strings.Builder
+	b.WriteString("Curation done")
+	if reread.Read > 0 {
+		fmt.Fprintf(&b, "\n• unclassified posts read again: %d, %d kept", reread.Read, reread.Kept)
+	}
+	if rereadErr != nil {
+		fmt.Fprintf(&b, "\n• unclassified posts wait for the next curation: %v", rereadErr)
+	}
+	for _, r := range run.Runs {
+		fmt.Fprintf(&b, "\n• %s: %d fetched, %d new, %d listings, %d link-only, %d older than %s",
+			r.Source, r.Fetched, r.New, r.Listings, r.LinkOnly, r.Old, Hours(maxAge))
+		if r.ClassifyError != nil {
+			fmt.Fprintf(&b, "; classifier failed, %d posts wait unclassified", r.Unclassified)
+		}
+		if r.Stopped != nil {
+			fmt.Fprintf(&b, "; stopped early: %v", r.Stopped)
+		}
+	}
+	return b.String()
+}
+
+// Hours writes a whole number of hours as "72h" and anything else as Go writes it.
+func Hours(d time.Duration) string {
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", d/time.Hour)
+	}
+	return d.String()
 }

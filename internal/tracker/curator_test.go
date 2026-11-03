@@ -5,18 +5,24 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // curatorFor builds a Curator over facebook and threads fakes, with maps lacking its key.
-func (h *harness) curatorFor(t *testing.T, fb, th *fakeSource, c tracker.Classifier) *tracker.Curator {
+func (h *harness) curatorFor(t *testing.T, fb, th tracker.Source, c tracker.Classifier) *tracker.Curator {
+	t.Helper()
+	return h.curatorWith(t, fb, th, c, h.notifier)
+}
+
+func (h *harness) curatorWith(t *testing.T, fb, th tracker.Source, c tracker.Classifier, n tracker.Notifier) *tracker.Curator {
 	t.Helper()
 	cur, err := tracker.NewCurator(context.Background(), h.tracker, []tracker.CuratorSource{
 		{Name: "facebook", Source: fb},
 		{Name: "threads", Source: th},
 		{Name: "maps", Unavailable: "GOOGLE_PLACES_API_KEY is not set"},
-	}, map[string]int{"facebook": 10, "threads": 10, "maps": 20}, maxAge, c, h.notifier)
+	}, map[string]int{"facebook": 10, "threads": 10, "maps": 20}, maxAge, c, n)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,4 +87,110 @@ func TestNewCuratorRefusesASourceWithoutALimit(t *testing.T) {
 	if err == nil {
 		t.Error("NewCurator without a facebook limit succeeded, want error")
 	}
+}
+
+// told hands each notification to the test as it is sent.
+type told chan string
+
+func (c told) Notify(_ context.Context, text string) error {
+	c <- text
+	return nil
+}
+
+func (c told) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case text := <-c:
+		return text
+	case <-time.After(5 * time.Second):
+		t.Fatal("no notification within 5s")
+		return ""
+	}
+}
+
+// heldSource holds each Page until the test releases it.
+type heldSource struct {
+	*fakeSource
+	entered, release chan struct{}
+}
+
+func held(src *fakeSource) *heldSource {
+	return &heldSource{fakeSource: src, entered: make(chan struct{}, 10), release: make(chan struct{})}
+}
+
+func (s *heldSource) Page(ctx context.Context, cursor string, since time.Time) ([]tracker.SourceItem, string, error) {
+	s.entered <- struct{}{}
+	<-s.release
+	return s.fakeSource.Page(ctx, cursor, since)
+}
+
+func TestCurateNowRunsOnlyTheSwitchedOnSourcesAfterReadingUnclassifiedPosts(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	h.curateWith(t, []tracker.SourceItem{textItem("u", "kost wa 081111111111")}, &fakeClassifier{err: errors.New("rate limited")})
+	fb := &fakeSource{name: "facebook", pageSize: 5, items: newest(t, 3, 1)}
+	th := &fakeSource{name: "threads", pageSize: 5, items: newest(t, 13, 11)}
+	c := &fakeClassifier{reply: offer}
+	tell := make(told, 5)
+	cur := h.curatorWith(t, fb, th, c, tell)
+	if err := cur.Switch(context.Background(), "facebook", true); err != nil {
+		t.Fatal(err)
+	}
+
+	started, err := cur.Start()
+	if err != nil || len(started) != 1 || started[0] != "facebook" {
+		t.Fatalf("Start = %v, %v; want facebook only", started, err)
+	}
+	done := tell.next(t)
+
+	if th.pages != 0 || fb.pages == 0 {
+		t.Errorf("pages fetched: facebook %d, threads %d; want facebook only", fb.pages, th.pages)
+	}
+	if len(c.batches) == 0 {
+		t.Error("the unclassified post was not read again")
+	}
+	if !strings.HasPrefix(done, "Curation done") || !strings.Contains(done, "• facebook: 3 fetched, 3 new, 3 listings") || strings.Contains(done, "threads") {
+		t.Errorf("summary = %q, want one facebook line", done)
+	}
+	if last, ok := cur.Last(); !ok || last.Running || len(last.Runs) != 1 || last.Runs[0].Source != "facebook" {
+		t.Errorf("last = %+v, %v; want a finished run of facebook", last, ok)
+	}
+}
+
+func TestCurateNowRefusesWhileOneRunsOrWhenEverySwitchIsOff(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	fb := held(&fakeSource{name: "facebook", pageSize: 5, items: newest(t, 3, 1)})
+	th := &fakeSource{name: "threads", pageSize: 5, items: newest(t, 13, 11)}
+	tell := make(told, 5)
+	cur := h.curatorWith(t, fb, th, nil, tell)
+
+	if _, err := cur.Start(); !errors.Is(err, tracker.ErrNoSourceOn) {
+		t.Errorf("Start with every switch off = %v, want ErrNoSourceOn", err)
+	}
+	if err := cur.Switch(context.Background(), "facebook", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cur.Start(); err != nil {
+		t.Fatal(err)
+	}
+	<-fb.entered
+
+	if _, err := cur.Start(); !errors.Is(err, tracker.ErrCurationRunning) || !strings.Contains(err.Error(), "09:00") {
+		t.Errorf("a second Start = %v, want ErrCurationRunning with its start time", err)
+	}
+	if err := cur.Switch(context.Background(), "threads", true); err != nil {
+		t.Fatal(err)
+	}
+	if last, ok := cur.Last(); !ok || !last.Running {
+		t.Errorf("last while running = %+v, %v; want running", last, ok)
+	}
+	close(fb.release)
+	tell.next(t)
+
+	if th.pages != 0 {
+		t.Errorf("threads, switched on during the run, was fetched %d times; want it left for the next run", th.pages)
+	}
+	if started, err := cur.Start(); err != nil || len(started) != 2 {
+		t.Errorf("next Start = %v, %v; want facebook and threads", started, err)
+	}
+	tell.next(t)
 }
