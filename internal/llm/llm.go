@@ -42,6 +42,7 @@ func New(baseURL, apiKey, model string) (*Classifier, error) {
 
 const instructions = `You classify Indonesian social media posts about rentals in Jakarta.
 For each post decide "kind": "offer" when someone rents out a kost or kontrakan, "seeker" when someone is looking for one, "other" for anything else.
+Apartments, hotels, guest houses, and rooms rented by the hour or the night are "other", never "offer".
 "house_type" is "kost" for a rented room, "kontrakan" for a rented whole house, null when unclear.
 Read the price in rupiah: "1,3jt", "1.3 juta", "1300rb", and "1.300.000" all mean 1300000; "sejutaan" means 1000000.
 A range such as "1-1,5jt" gives "price_min" 1000000 and "price_max" 1500000; a single price leaves "price_max" null; no price leaves both null.
