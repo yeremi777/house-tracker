@@ -92,7 +92,14 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 	case "/inbox":
 		reply, err = c.inbox(ctx)
 	case "/curation":
-		reply, err = c.curation(ctx, args)
+		if len(args) == 0 {
+			panel, err := c.curationPanel(ctx)
+			if err != nil {
+				return telegram.Reply{Text: "That failed: " + err.Error()}
+			}
+			return panel
+		}
+		reply = c.switchSource(ctx, args)
 	case "/curate":
 		reply = c.curate()
 	case "/dashboard":
@@ -104,11 +111,6 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 		return telegram.Reply{Text: "That failed: " + err.Error()}
 	}
 	return telegram.Reply{Text: reply}
-}
-
-// Press answers a tap on one of the buttons under a /curation reply with the rewritten message.
-func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
-	return telegram.Reply{Text: "not implemented"}
 }
 
 func help() string {
@@ -228,23 +230,62 @@ func rupiah(n int64) string {
 
 const curationUsage = "Use /curation <source> on|off, such as /curation facebook on."
 
-// curation shows the Source switches and the last Curation, or changes one switch.
-func (c *Commands) curation(ctx context.Context, args []string) (string, error) {
-	if len(args) > 0 {
-		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
-			return curationUsage, nil
-		}
-		if err := c.curator.Switch(ctx, args[0], args[1] == "on"); err != nil {
-			if errors.Is(err, tracker.ErrUnknownSource) {
-				return curationUsage, nil
-			}
-			return err.Error(), nil
-		}
-		return fmt.Sprintf("%s is %s. Send /curate to run a curation.", args[0], args[1]), nil
+// switchSource changes one switch from a typed /curation <source> on|off.
+func (c *Commands) switchSource(ctx context.Context, args []string) string {
+	if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
+		return curationUsage
 	}
+	if err := c.curator.Switch(ctx, args[0], args[1] == "on"); err != nil {
+		if errors.Is(err, tracker.ErrUnknownSource) {
+			return curationUsage
+		}
+		return err.Error()
+	}
+	return fmt.Sprintf("%s is %s. Send /curate to run a curation.", args[0], args[1])
+}
+
+// Press answers a tap on a button under the curation panel with the panel as it now is, below what the tap did.
+func (c *Commands) Press(ctx context.Context, data string) telegram.Reply {
+	var lead string
+	action, source, _ := strings.Cut(data, ":")
+	name, state, _ := strings.Cut(source, ":")
+	switch {
+	case data == "curate":
+		lead = c.curate()
+	case action == "switch" && (state == "on" || state == "off"):
+		if err := c.curator.Switch(ctx, name, state == "on"); err != nil {
+			lead = err.Error()
+		}
+	default:
+		lead = "That button is out of date."
+	}
+	panel, err := c.curationPanel(ctx)
+	if err != nil {
+		return telegram.Reply{Text: "That failed: " + err.Error()}
+	}
+	if lead != "" {
+		panel.Text = lead + "\n\n" + panel.Text
+	}
+	return panel
+}
+
+// curationPanel shows the Source switches and the last Curation, with a button per switchable Source and Curate now.
+func (c *Commands) curationPanel(ctx context.Context) (telegram.Reply, error) {
 	states, err := c.curator.Sources(ctx)
 	if err != nil {
-		return "", err
+		return telegram.Reply{}, err
+	}
+	var switches []telegram.Button
+	for _, s := range states {
+		if s.Unavailable != "" {
+			continue
+		}
+		target := "on"
+		if s.On {
+			target = "off"
+		}
+		label := strings.ToUpper(s.Name[:1]) + s.Name[1:] + ": turn " + target
+		switches = append(switches, telegram.Button{Text: label, Data: "switch:" + s.Name + ":" + target})
 	}
 	var b strings.Builder
 	b.WriteString("Curation sources")
@@ -267,7 +308,11 @@ func (c *Commands) curation(ctx context.Context, args []string) (string, error) 
 	default:
 		b.WriteString("\n\n" + last.Summary)
 	}
-	return b.String(), nil
+	rows := [][]telegram.Button{{{Text: "Curate now", Data: "curate"}}}
+	if len(switches) > 0 {
+		rows = append([][]telegram.Button{switches}, rows...)
+	}
+	return telegram.Reply{Text: b.String(), Buttons: rows}, nil
 }
 
 // curate starts a Curation and names its Sources, or says why it cannot.

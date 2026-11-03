@@ -11,6 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/yeremi777/house-tracker/internal/commands"
+	"github.com/yeremi777/house-tracker/internal/telegram"
 	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
@@ -276,5 +277,58 @@ func TestCurateStartsACurationAndRefusesWhenEverySourceIsOff(t *testing.T) {
 	}
 	if got := answer(t, c, "/curation"); !strings.Contains(got, "Curation done (started 09:00)\n• facebook: 1 fetched, 1 new, 1 listings") {
 		t.Errorf("/curation after a run = %q, want the last curation", got)
+	}
+}
+
+func TestCurationButtonsSwitchSourcesAndCurateInPlace(t *testing.T) {
+	tr, _, _ := setup(t)
+	tell := make(told, 2)
+	c, err := commands.New(tr, 1_300_000, []commands.DashboardLink{{Where: "the local machine", URL: "http://127.0.0.1:8080"}}, curator(t, tr, tell))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	buttons := func(r telegram.Reply) string {
+		var rows []string
+		for _, row := range r.Buttons {
+			var keys []string
+			for _, b := range row {
+				keys = append(keys, b.Text+"="+b.Data)
+			}
+			rows = append(rows, strings.Join(keys, " "))
+		}
+		return strings.Join(rows, " | ")
+	}
+
+	shown := c.Answer(ctx, "/curation")
+	if got := buttons(shown); got != "Facebook: turn on=switch:facebook:on | Curate now=curate" {
+		t.Errorf("/curation buttons = %q, want facebook on and Curate now, nothing for maps", got)
+	}
+	if got := c.Press(ctx, "curate"); !strings.HasPrefix(got.Text, "Every source is off.") || !strings.Contains(got.Text, "Curation sources") || buttons(got) != buttons(shown) {
+		t.Errorf("Curate now with every source off = %q with %q", got.Text, buttons(got))
+	}
+
+	on := c.Press(ctx, "switch:facebook:on")
+	if !strings.HasPrefix(on.Text, "Curation sources\n• facebook: on") || buttons(on) != "Facebook: turn off=switch:facebook:off | Curate now=curate" {
+		t.Errorf("after turning facebook on = %q with %q", on.Text, buttons(on))
+	}
+	if again := c.Press(ctx, "switch:facebook:on"); again.Text != on.Text || buttons(again) != buttons(on) {
+		t.Errorf("an old turn-on button = %q, want the same message as before", again.Text)
+	}
+	if refused := c.Press(ctx, "switch:maps:on"); !strings.HasPrefix(refused.Text, "maps cannot switch on: GOOGLE_PLACES_API_KEY is not set\n\nCuration sources") {
+		t.Errorf("a maps button = %q, want the refusal above the switches", refused.Text)
+	}
+
+	started := c.Press(ctx, "curate")
+	if !strings.HasPrefix(started.Text, "Curation started for facebook. A summary follows when it ends.\n\nCuration sources") || buttons(started) == "" {
+		t.Errorf("Curate now = %q with %q", started.Text, buttons(started))
+	}
+	select {
+	case <-tell:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no summary within 5s")
+	}
+	if typed := answer(t, c, "/curation facebook off"); typed != "facebook is off. Send /curate to run a curation." {
+		t.Errorf("typed /curation facebook off = %q", typed)
 	}
 }
