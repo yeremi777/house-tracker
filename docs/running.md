@@ -13,6 +13,32 @@
    ```
    On your phone, open WhatsApp > Linked devices > Link a device > Link with phone number instead, and enter the code. Wait for `Linked.`. It takes up to a few minutes, because the tracker records your existing chats first.
 
+## Settings
+
+`.env` holds the keys:
+
+| Variable | For |
+|---|---|
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alerts and commands. Required: the tracker stops without them. |
+| `SCRAPER_TOKEN` | Facebook and Threads (an Apify token) |
+| `LLM_API_KEY` | The classifier (any OpenAI-compatible provider). Facebook and Threads need it too. |
+| `GOOGLE_PLACES_API_KEY` | Google Maps. Leave it empty to keep Maps off. |
+
+A Source without its keys is off, and the run log says why.
+
+`config.json` holds the rest:
+
+| Section | Sets |
+|---|---|
+| `database` | The SQLite file |
+| `send`, `remind` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval, reminder interval and window |
+| `dashboard` | Address (loopback only) and default Budget |
+| `curation.limits` | New posts read per run for each Source |
+| `facebook` | Public group URLs and posts per group |
+| `threads` | Search keywords and posts per keyword |
+| `maps` | Areas and house types to search |
+| `llm` | Base URL and model of the classifier |
+
 ## Each run
 
 1. Start the tracker. `make run` builds it, loads `.env`, and keeps the Mac awake, because a sleeping laptop sends nothing and misses alerts.
@@ -23,6 +49,7 @@
 3. Open `http://127.0.0.1:8080`.
    - **Inbox**: tick the numbers to message and press **Queue selected**. For the No WhatsApp number section, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.
+   - **Add listing**: a number you found yourself goes to the Inbox. `./tracker send <number> <kost|kontrakan>` queues it directly, after `make build`.
 4. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot.
 5. Stop with Ctrl+C. The Queue keeps its Contacts until the next run.
 
