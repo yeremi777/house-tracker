@@ -41,14 +41,12 @@ type Inbox struct {
 type Status string
 
 const (
-	StatusQueued       Status = "queued"
-	StatusSending      Status = "sending"
-	StatusSent         Status = "sent"
-	StatusNotOnWA      Status = "not_on_wa"
-	StatusExistingChat Status = "skipped_existing_chat"
+	StatusQueued  Status = "queued"
+	StatusSending Status = "sending"
+	StatusSent    Status = "sent"
+	StatusNotOnWA Status = "not_on_wa"
 )
 
-// ContactSummary is one Contact as the conversation list shows it.
 // ReachedBy says who started the chat with a Contact.
 type ReachedBy string
 
@@ -57,6 +55,7 @@ const (
 	ReachedByYou     ReachedBy = "you"
 )
 
+// ContactSummary is one Contact as the conversation list shows it.
 type ContactSummary struct {
 	Phone        Phone
 	Name         string
@@ -78,10 +77,7 @@ func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
 		return err
 	}
 	var chatted bool
-	err = tx.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?1) AND NOT EXISTS (SELECT 1 FROM contact WHERE phone = ?1)`,
-		l.Phone.e164).Scan(&chatted)
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?)`, l.Phone.e164).Scan(&chatted); err != nil {
 		return fmt.Errorf("look up chat history of %s: %w", l.Phone, err)
 	}
 	if chatted {
@@ -338,18 +334,44 @@ func (t *Tracker) MarkDone(ctx context.Context, id int64) error {
 
 // TrackKnownLandlords makes every known chat whose number has a Listing a Contact reached by you, and returns how many it made.
 func (t *Tracker) TrackKnownLandlords(ctx context.Context) (int, error) {
-	res, err := t.db.ExecContext(ctx, `
-		INSERT INTO contact (phone, house_type, status, reached_by, queued_at)
-		SELECT k.phone, (SELECT l.house_type FROM listing l WHERE l.phone = k.phone ORDER BY l.discovered_at, l.id LIMIT 1), 'sent', 'you', ?
-		FROM known_chat k
-		WHERE EXISTS (SELECT 1 FROM listing l WHERE l.phone = k.phone) AND k.phone NOT IN (SELECT phone FROM contact)`,
-		t.clock.Now().UnixMilli())
+	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("track known landlords: %w", err)
+		return 0, err
 	}
-	n, err := res.RowsAffected()
-	if n > 0 {
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `
+		SELECT k.phone FROM known_chat k
+		WHERE EXISTS (SELECT 1 FROM listing l WHERE l.phone = k.phone) AND k.phone NOT IN (SELECT phone FROM contact)`)
+	if err != nil {
+		return 0, fmt.Errorf("read known landlords: %w", err)
+	}
+	var phones []Phone
+	for rows.Next() {
+		var p Phone
+		if err := rows.Scan(&p.e164); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		phones = append(phones, p)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	tracked := 0
+	for _, p := range phones {
+		added, err := contactByYou(ctx, tx, p, t.clock.Now())
+		if err != nil {
+			return 0, err
+		}
+		if added {
+			tracked++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if tracked > 0 {
 		t.publish(Phone{})
 	}
-	return int(n), err
+	return tracked, nil
 }

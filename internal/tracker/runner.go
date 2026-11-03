@@ -116,7 +116,10 @@ func (r *Runner) SendNext(ctx context.Context) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, errors.Join(err, requeue())
 	}
-	if skip != "" {
+	switch skip {
+	case "chatted":
+		return now, t.markReachedByYou(ctx, phone)
+	case "not_on_wa":
 		return now, t.setStatus(ctx, phone, "sending", skip)
 	}
 	sent, err := r.typeAndSend(ctx, phone, houseType)
@@ -162,7 +165,7 @@ func (r *Runner) skipReason(ctx context.Context, phone Phone) (string, error) {
 		return "", err
 	}
 	if chatted {
-		return "skipped_existing_chat", nil
+		return "chatted", nil
 	}
 	onWA, err := r.whatsapp.IsOnWhatsApp(ctx, phone)
 	if err != nil {

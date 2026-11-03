@@ -3,6 +3,7 @@ package tracker_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,5 +125,46 @@ func TestAddingAListingForANumberYouAlreadyChatTracksItAtOnce(t *testing.T) {
 	h.receive(t, reply(p, "in-1", "iya mas", at(3, 9, 30)))
 	if len(h.notifier.texts) != 1 {
 		t.Errorf("alerts = %q, want the reply alerted", h.notifier.texts)
+	}
+}
+
+func TestAKnownChatRecordedLaterIsTrackedAtOnceWhenItHasAListing(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := h.list(t, "081234567890", tracker.Kost, 1_000_000)
+
+	if err := h.tracker.RecordKnownChats(context.Background(), []tracker.Phone{p}); err != nil {
+		t.Fatal(err)
+	}
+
+	if c, ok := h.contact(t, p); !ok || c.ReachedBy != tracker.ReachedByYou {
+		t.Errorf("contact = %+v (found %v), want a Contact reached by you", c, ok)
+	}
+}
+
+func TestAQueuedNumberYouChatByHandIsMarkedByYou(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := h.enqueue(t, "081234567890", tracker.Kost)
+	h.receive(t, tracker.Message{ID: "phone-1", Phone: p, Direction: tracker.Outgoing, Text: "halo pak", At: at(3, 9, 0)})
+
+	h.sendNext(t)
+
+	if len(h.whatsapp.sent) != 0 {
+		t.Errorf("sent %q, want no Opener after your own message", h.whatsapp.sent)
+	}
+	if c, _ := h.contact(t, p); c.Status != tracker.StatusSent || c.ReachedBy != tracker.ReachedByYou {
+		t.Errorf("contact = %+v, want sent and reached by you", c)
+	}
+}
+
+func TestOpenRefusesADatabaseWithoutTheReachedByColumn(t *testing.T) {
+	db := openDB(t)
+	if _, err := db.Exec(`CREATE TABLE contact (phone TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', house_type TEXT NOT NULL, status TEXT NOT NULL, queued_at INTEGER NOT NULL, opener_sent_at INTEGER, last_alerted_at INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := tracker.Open(context.Background(), db, &fakeClock{now: at(3, 9, 0)})
+
+	if err == nil || !strings.Contains(err.Error(), "reached_by") || !strings.Contains(err.Error(), "ALTER TABLE contact ADD COLUMN") {
+		t.Errorf("Open = %v, want an error that says how to add reached_by", err)
 	}
 }
