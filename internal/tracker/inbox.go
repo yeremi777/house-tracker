@@ -167,6 +167,7 @@ func (t *Tracker) Inbox(ctx context.Context, budget int64) (Inbox, error) {
 		SELECT `+listingColumns+`
 		FROM listing
 		WHERE phone IS NOT NULL AND phone NOT IN (SELECT phone FROM contact) AND phone NOT IN (SELECT phone FROM known_chat)
+			AND phone NOT IN (SELECT phone FROM skipped_number)
 		ORDER BY phone, price IS NULL, price, discovered_at DESC, id`)
 	if err != nil {
 		return Inbox{}, fmt.Errorf("read inbox: %w", err)
