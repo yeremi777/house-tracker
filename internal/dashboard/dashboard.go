@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ type dashboard struct {
 	pages   *template.Template
 }
 
-// New serves the Inbox, manual listings, and live conversations at a default budget.
+// New serves the Inbox, Checked, manual listings, and live conversations at a default budget.
 func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	if budget <= 0 {
 		return nil, errors.New("dashboard budget must be positive")
@@ -47,8 +48,12 @@ func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	d := &dashboard{tracker: tr, budget: budget, pages: pages}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", d.inbox)
-	mux.HandleFunc("POST /approve", d.approve)
+	mux.HandleFunc("POST /approve", func(w http.ResponseWriter, r *http.Request) { d.eachPhone(w, r, d.tracker.Approve) })
+	mux.HandleFunc("POST /skip", func(w http.ResponseWriter, r *http.Request) { d.eachPhone(w, r, d.tracker.Skip) })
 	mux.HandleFunc("POST /link-only/{id}/done", d.markDone)
+	mux.HandleFunc("GET /checked", d.checked)
+	mux.HandleFunc("POST /checked/undo", d.undo)
+	mux.HandleFunc("POST /checked/delete", d.deleteChecked)
 	mux.HandleFunc("GET /listings/new", d.newListing)
 	mux.HandleFunc("POST /listings", d.addListing)
 	mux.HandleFunc("GET /conversations", d.conversations)
@@ -118,7 +123,8 @@ func (d *dashboard) showInbox(w http.ResponseWriter, r *http.Request, budget int
 	d.render(w, status, "inbox", inboxPage{Budget: budget, Inbox: in, Errors: problems})
 }
 
-func (d *dashboard) approve(w http.ResponseWriter, r *http.Request) {
+// eachPhone applies act to every selected Inbox number, such as Approve or Skip.
+func (d *dashboard) eachPhone(w http.ResponseWriter, r *http.Request, act func(context.Context, tracker.Phone) error) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -131,7 +137,7 @@ func (d *dashboard) approve(w http.ResponseWriter, r *http.Request) {
 	for _, raw := range r.PostForm["phone"] {
 		phone, err := tracker.ParsePhone(raw)
 		if err == nil {
-			err = d.tracker.Approve(r.Context(), phone)
+			err = act(r.Context(), phone)
 		}
 		if err != nil {
 			problems = append(problems, err.Error())
@@ -159,6 +165,89 @@ func (d *dashboard) markDone(w http.ResponseWriter, r *http.Request) {
 		budget = b
 	}
 	http.Redirect(w, r, "/?budget="+strconv.FormatInt(budget, 10), http.StatusSeeOther)
+}
+
+type checkedPage struct {
+	Checked tracker.Checked
+	Errors  []string
+}
+
+func (d *dashboard) checked(w http.ResponseWriter, r *http.Request) {
+	d.showChecked(w, r, nil)
+}
+
+func (d *dashboard) showChecked(w http.ResponseWriter, r *http.Request, problems []string) {
+	c, err := d.tracker.Checked(r.Context())
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	status := http.StatusOK
+	if len(problems) > 0 {
+		status = http.StatusBadRequest
+	}
+	d.render(w, status, "checked", checkedPage{Checked: c, Errors: problems})
+}
+
+func (d *dashboard) undo(w http.ResponseWriter, r *http.Request) {
+	var err error
+	if raw := r.FormValue("unskip"); raw != "" {
+		var phone tracker.Phone
+		if phone, err = tracker.ParsePhone(raw); err == nil {
+			err = d.tracker.Unskip(r.Context(), phone)
+		}
+	} else {
+		var id int64
+		if id, err = strconv.ParseInt(r.FormValue("reopen"), 10, 64); err == nil {
+			err = d.tracker.Reopen(r.Context(), id)
+		}
+	}
+	if err != nil {
+		d.showChecked(w, r, []string{err.Error()})
+		return
+	}
+	http.Redirect(w, r, "/checked", http.StatusSeeOther)
+}
+
+func (d *dashboard) deleteChecked(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	var (
+		phones   []tracker.Phone
+		ids      []int64
+		problems []string
+	)
+	for _, raw := range r.PostForm["phone"] {
+		p, err := tracker.ParsePhone(raw)
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		phones = append(phones, p)
+	}
+	for _, raw := range r.PostForm["listing"] {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("listing %q is not an id", raw))
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if len(problems) == 0 && len(phones)+len(ids) == 0 {
+		problems = append(problems, "Select something to delete.")
+	}
+	if len(problems) == 0 {
+		if err := d.tracker.DeleteChecked(r.Context(), phones, ids); err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
+	if len(problems) > 0 {
+		d.showChecked(w, r, problems)
+		return
+	}
+	http.Redirect(w, r, "/checked", http.StatusSeeOther)
 }
 
 type listingForm struct {

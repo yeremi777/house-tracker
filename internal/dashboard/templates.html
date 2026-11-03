@@ -38,7 +38,9 @@ label { display: block; margin: 12px 0 4px; font-weight: 600; }
 input, select, textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; }
 form.inline input { width: 160px; }
 input[type=checkbox] { width: auto; margin-top: 4px; }
-button { font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button { font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button.secondary { background: var(--surface); color: var(--text); border-color: var(--line); }
+button.danger { background: var(--warn); border-color: var(--warn); color: var(--surface); }
 .actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); }
 a { color: var(--accent); }
 .messages { display: flex; flex-direction: column; gap: 8px; }
@@ -56,8 +58,9 @@ a { color: var(--accent); }
   <strong>House Tracker</strong>
   <nav>
     <a href="/" {{if eq . "inbox"}}aria-current="page"{{end}}>Inbox</a>
-    <a href="/listings/new" {{if eq . "new"}}aria-current="page"{{end}}>Add listing</a>
+    <a href="/checked" {{if eq . "checked"}}aria-current="page"{{end}}>Checked</a>
     <a href="/conversations" {{if eq . "conversations"}}aria-current="page"{{end}}>Conversations</a>
+    <a href="/listings/new" {{if eq . "new"}}aria-current="page"{{end}}>Add listing</a>
   </nav>
 </header>
 {{end}}
@@ -98,7 +101,7 @@ new EventSource("/events").addEventListener("change", async () => {
     <input type="hidden" name="budget" value="{{.Budget}}">
     <section id="in-budget"><h2>In budget</h2>{{template "entries" .Inbox.InBudget}}</section>
     <section id="unknown-price"><h2>Price unknown</h2>{{template "entries" .Inbox.UnknownPrice}}</section>
-    <div class="actions"><button type="submit">Queue selected</button> <span class="muted">Openers go out 08:00–20:00 WIB under the daily cap.</span></div>
+    <div class="actions"><button type="submit">Queue selected</button> <button type="submit" class="secondary" formaction="/skip">Skip selected</button> <span class="muted">Openers go out 08:00–20:00 WIB under the daily cap. Skipped numbers move to Checked.</span></div>
   </form>
   <section id="link-only"><h2>No WhatsApp number</h2>
     <p class="muted">Follow these up yourself through the post, then mark them done.</p>
@@ -113,6 +116,41 @@ new EventSource("/events").addEventListener("change", async () => {
 <script>
 new EventSource("/events").addEventListener("change", () => document.getElementById("live").classList.add("show"));
 </script>
+</body>
+</html>{{end}}
+
+{{define "checked"}}{{template "head" "Checked"}}
+<body>
+{{template "nav" "checked"}}
+<main>
+  <h1>Checked</h1>
+  <p class="muted">Numbers you skipped and posts you marked done. Undo puts one back in the Inbox. Numbers you chat with are in <a href="/conversations">Conversations</a>.</p>
+  {{range .Errors}}<p class="error">{{.}}</p>{{end}}
+  <form method="post" action="/checked/delete">
+    <section id="skipped"><h2>Skipped numbers</h2>
+    {{range .Checked.Skipped}}
+    <div class="card row">
+      <input type="checkbox" name="phone" value="{{.Phone}}" id="s{{.Phone}}" aria-label="Select {{.Phone}}">
+      <div class="grow">
+        <label for="s{{.Phone}}" class="phone" style="margin:0">{{.Phone}}</label>
+        {{range .Listings}}{{template "listing" .}}{{end}}
+      </div>
+      <button type="submit" class="secondary" formaction="/checked/undo" name="unskip" value="{{.Phone}}">Undo</button>
+    </div>
+    {{else}}<p class="muted">Nothing here.</p>{{end}}
+    </section>
+    <section id="done"><h2>Done, no WhatsApp number</h2>
+    {{range .Checked.Done}}
+    <div class="card row">
+      <input type="checkbox" name="listing" value="{{.ID}}" aria-label="Select this post">
+      <div class="grow">{{template "listing" .}}</div>
+      <button type="submit" class="secondary" formaction="/checked/undo" name="reopen" value="{{.ID}}">Undo</button>
+    </div>
+    {{else}}<p class="muted">Nothing here.</p>{{end}}
+    </section>
+    {{if or .Checked.Skipped .Checked.Done}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button> <span class="muted">Deleted posts never come back to the Inbox. A deleted number stays skipped.</span></div>{{end}}
+  </form>
+</main>
 </body>
 </html>{{end}}
 

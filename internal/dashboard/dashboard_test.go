@@ -321,3 +321,99 @@ func TestConversationsMarkContactsYouChattedByHand(t *testing.T) {
 		t.Errorf("conversations page misses the contact chatted by hand:\n%s", page)
 	}
 }
+
+func TestSkipMovesANumberToCheckedAndUndoBringsItBack(t *testing.T) {
+	_, srv := setup(t)
+	addManual(t, srv, "081111111111", "kost", "1200000")
+	addManual(t, srv, "082222222222", "kost", "")
+
+	if resp := post(t, srv, "/skip", url.Values{"phone": {"+6281111111111"}, "budget": {"1300000"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /skip = %d, want 303", resp.StatusCode)
+	}
+	if inbox := get(t, srv, "/"); strings.Contains(inbox, "+6281111111111") || !strings.Contains(inbox, "+6282222222222") {
+		t.Errorf("inbox after skip shows the skipped number or lost the other:\n%s", inbox)
+	}
+	skipped := section(get(t, srv, "/checked"), "skipped")
+	if !strings.Contains(skipped, "+6281111111111") || !strings.Contains(skipped, "Rp 1.200.000") {
+		t.Fatalf("checked misses the skipped number:\n%s", skipped)
+	}
+
+	if resp := post(t, srv, "/checked/undo", url.Values{"unskip": {"+6281111111111"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /checked/undo = %d, want 303", resp.StatusCode)
+	}
+	if !strings.Contains(section(get(t, srv, "/"), "in-budget"), "+6281111111111") {
+		t.Error("the number is not back in the inbox after undo")
+	}
+	if strings.Contains(section(get(t, srv, "/checked"), "skipped"), "+6281111111111") {
+		t.Error("the number still shows on checked after undo")
+	}
+}
+
+func TestDoneLinkOnlyShowsOnCheckedAndUndoReopensIt(t *testing.T) {
+	tr, srv := setup(t)
+	linkOnly(t, tr, "abc", "kosan kuningan 1,2jt dm ya", 1_200_000)
+	id := regexp.MustCompile(`action="/link-only/(\d+)/done"`).FindStringSubmatch(get(t, srv, "/"))[1]
+	post(t, srv, "/link-only/"+id+"/done", nil)
+
+	done := section(get(t, srv, "/checked"), "done")
+	if !strings.Contains(done, `href="https://threads.com/t/abc"`) || !strings.Contains(done, `name="reopen" value="`+id+`"`) {
+		t.Fatalf("checked misses the done post with its undo:\n%s", done)
+	}
+	if resp := post(t, srv, "/checked/undo", url.Values{"reopen": {id}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /checked/undo = %d, want 303", resp.StatusCode)
+	}
+	if !strings.Contains(section(get(t, srv, "/"), "link-only"), "threads.com/t/abc") {
+		t.Error("the post is not back under No WhatsApp number after undo")
+	}
+}
+
+func TestDeleteSelectedRemovesOnlyCheckedItems(t *testing.T) {
+	tr, srv := setup(t)
+	addManual(t, srv, "081111111111", "kost", "")
+	addManual(t, srv, "082222222222", "kost", "")
+	linkOnly(t, tr, "abc", "kosan kuningan dm ya", 0)
+	id := regexp.MustCompile(`action="/link-only/(\d+)/done"`).FindStringSubmatch(get(t, srv, "/"))[1]
+	post(t, srv, "/link-only/"+id+"/done", nil)
+	post(t, srv, "/skip", url.Values{"phone": {"+6281111111111"}})
+
+	resp, err := http.PostForm(srv.URL+"/checked/delete", url.Values{"phone": {"+6282222222222"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `class="error"`) {
+		t.Errorf("deleting a number in the inbox: status %d, want 400 with an error message", resp.StatusCode)
+	}
+	if !strings.Contains(get(t, srv, "/"), "+6282222222222") {
+		t.Fatal("a refused delete removed the inbox number")
+	}
+
+	if resp := post(t, srv, "/checked/delete", url.Values{"phone": {"+6281111111111"}, "listing": {id}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /checked/delete = %d, want 303", resp.StatusCode)
+	}
+	checked := get(t, srv, "/checked")
+	if strings.Contains(checked, "+6281111111111") || strings.Contains(checked, "threads.com/t/abc") {
+		t.Errorf("checked still shows deleted items:\n%s", checked)
+	}
+	if inbox := get(t, srv, "/"); strings.Contains(inbox, "+6281111111111") || strings.Contains(inbox, "threads.com/t/abc") {
+		t.Errorf("deleted items came back to the inbox:\n%s", inbox)
+	}
+}
+
+func TestEveryPageLinksEverySectionAndMarksItsOwn(t *testing.T) {
+	_, srv := setup(t)
+	for path, current := range map[string]string{"/": "/", "/checked": "/checked", "/conversations": "/conversations", "/listings/new": "/listings/new"} {
+		page := get(t, srv, path)
+		for _, href := range []string{"/", "/checked", "/conversations", "/listings/new"} {
+			link := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(href) + `"[^>]*>`).FindString(page)
+			if link == "" {
+				t.Errorf("%s has no link to %s", path, href)
+				continue
+			}
+			if marked := strings.Contains(link, `aria-current="page"`); marked != (href == current) {
+				t.Errorf("%s: link to %s marked current = %v", path, href, marked)
+			}
+		}
+	}
+}
