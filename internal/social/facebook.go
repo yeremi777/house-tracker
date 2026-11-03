@@ -39,7 +39,7 @@ func NewFacebook(baseURL, token string, groups []string, postsPerGroup int) (*Fa
 	return &Facebook{actor: a, groups: groups, postsPerGroup: postsPerGroup}, nil
 }
 
-func (f *Facebook) Name() string { return "fb" }
+func (f *Facebook) Name() string { return "facebook" }
 
 type groupPost struct {
 	ID    string `json:"id"`
@@ -67,7 +67,7 @@ func (f *Facebook) Page(ctx context.Context, cursor string) ([]tracker.SourceIte
 	var items []tracker.SourceItem
 	for _, p := range posts {
 		if p.Error != "" || p.ID == "" {
-			log.Printf("fb group %s: skipped an item: %s", group, cmp.Or(p.Error, "no post id"))
+			log.Printf("facebook group %s: skipped an item: %s", group, cmp.Or(p.Error, "no post id"))
 			continue
 		}
 		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL}})
@@ -92,7 +92,7 @@ func (f *Facebook) run(ctx context.Context, group string) ([]groupPost, error) {
 		"viewOption":   "CHRONOLOGICAL",
 	})
 	if err != nil {
-		return nil, fmt.Errorf("fb group %s: %w", group, err)
+		return nil, fmt.Errorf("facebook group %s: %w", group, err)
 	}
 	return posts, nil
 }

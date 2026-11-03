@@ -122,9 +122,11 @@ func TestCurationRemembersItemsWithoutAPhone(t *testing.T) {
 
 func TestOneNumberFromTwoSourcesIsOneInboxEntry(t *testing.T) {
 	h := newHarness(t, at(3, 9, 0), testPolicy())
-	shared := post(t, 7, false)
-	maps := &fakeSource{name: "maps", items: []tracker.SourceItem{shared}, pageSize: 5}
-	fb := &fakeSource{name: "fb", items: []tracker.SourceItem{shared}, pageSize: 5}
+	onMaps := post(t, 7, false)
+	onFacebook := post(t, 7, false)
+	onFacebook.Listing.Price = 2_000_000
+	maps := &fakeSource{name: "maps", items: []tracker.SourceItem{onMaps}, pageSize: 5}
+	fb := &fakeSource{name: "fb", items: []tracker.SourceItem{onFacebook}, pageSize: 5}
 
 	h.curate(t, maps, 5)
 	h.curate(t, fb, 5)

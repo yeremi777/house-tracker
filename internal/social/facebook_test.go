@@ -50,6 +50,9 @@ func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if fb.Name() != "facebook" {
+		t.Errorf("name = %q, want facebook", fb.Name())
+	}
 	c := (*calls)[0]
 	if c.Path != "/v2/acts/apify~facebook-groups-scraper/run-sync-get-dataset-items" || c.Auth != "Bearer apify_api_secret" {
 		t.Errorf("call = %s with %q", c.Path, c.Auth)

@@ -26,11 +26,11 @@ import (
 )
 
 const usage = `usage:
-  tracker [-config config.json] pair <your number>            link your WhatsApp as a device
-  tracker [-config config.json] send <number> <kost|kontrakan> queue an Opener
-  tracker [-config config.json] run [--limit fb=30,threads=30] curate listings, send queued Openers, watch replies
+  tracker [-config config.json] pair <your number>               link your WhatsApp as a device
+  tracker [-config config.json] send <number> <kost|kontrakan>    queue an Opener
+  tracker [-config config.json] run [--limit facebook=30,...]     curate listings, send queued Openers, watch replies
 
-run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, SCRAPER_TOKEN with LLM_API_KEY for the fb and
+run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, SCRAPER_TOKEN with LLM_API_KEY for the facebook and
 threads sources, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
 
 func main() {
@@ -117,7 +117,7 @@ func send(ctx context.Context, tr *tracker.Tracker, number, houseType string) er
 
 func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args []string) error {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
-	limitFlag := flags.String("limit", "", "items to curate per source, such as maps=20 (default from config)")
+	limitFlag := flags.String("limit", "", "new posts per source, such as facebook=10,threads=10 (default from config)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -193,10 +193,10 @@ func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 		return nil, nil, err
 	}
 	token := os.Getenv("SCRAPER_TOKEN")
-	if socialOn("fb", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
+	if socialOn("facebook", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
 		fb, err := social.NewFacebook("https://api.apify.com", token, cfg.Facebook.Groups, cfg.Facebook.PostsPerGroup)
 		if err != nil {
-			return nil, nil, fmt.Errorf("fb source: %w", err)
+			return nil, nil, fmt.Errorf("facebook source: %w", err)
 		}
 		sources = append(sources, fb)
 	}
@@ -288,7 +288,8 @@ func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, 
 			continue
 		}
 		report, err := tr.Curate(ctx, src, limit, classifier)
-		log.Printf("curation %s: %d fetched, %d new, %d listings, %d link-only, %d unclassified", report.Source, report.Fetched, report.New, report.Listings, report.LinkOnly, report.Unclassified)
+		log.Printf("curation %s: %d fetched, %d new, %d listings, %d link-only, %d unclassified, %d duplicates",
+			report.Source, report.Fetched, report.New, report.Listings, report.LinkOnly, report.Unclassified, report.Duplicates)
 		if report.ClassifyError != nil {
 			log.Printf("curation %s: classifier failed, so its posts are unclassified in the inbox: %v", src.Name(), report.ClassifyError)
 		}

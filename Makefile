@@ -19,7 +19,7 @@ pair: build ## Link WhatsApp: make pair NUMBER=08xxxxxxxxxx
 	@[ -n "$(NUMBER)" ] || { echo "usage: make pair NUMBER=08xxxxxxxxxx"; exit 1; }
 	./$(BIN) pair $(NUMBER)
 
-run: build ## Start the tracker until Ctrl+C; a cheaper run: make run LIMIT=fb=10,threads=10
+run: build ## Start the tracker until Ctrl+C; a cheaper run: make run LIMIT=facebook=10,threads=10
 	@[ -f .env ] || { echo ".env is missing: run make setup and fill in the keys"; exit 1; }
 	set -a; . ./.env; set +a; $(AWAKE) ./$(BIN) run $(LIMITS)
 

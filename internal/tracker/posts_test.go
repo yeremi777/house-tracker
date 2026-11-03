@@ -359,3 +359,84 @@ func TestUnclassifiedListingsAreReadAgain(t *testing.T) {
 		t.Errorf("third re-read = %+v, %v; want nothing left to read", again, err)
 	}
 }
+
+func TestACrossPostedCopyIsSkippedBeforeTheClassifier(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{reply: offer}
+	original := "Kost Putri TEBET 1,2jt!! 🔥 WA 0812-1111-2222 https://wa.me/6281211112222"
+	copied := "kost putri tebet   1,2jt   wa 0812 1111 2222"
+
+	first, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: []tracker.SourceItem{textItem("g1", original), textItem("g2", copied)}, pageSize: 5}, 10, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := h.tracker.Curate(context.Background(), &fakeSource{name: "threads", items: []tracker.SourceItem{textItem("t1", copied)}, pageSize: 5}, 10, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(c.batches, []int{1}) {
+		t.Errorf("batches = %v, want the text classified once", c.batches)
+	}
+	if first.New != 1 || first.Duplicates != 1 || later.New != 0 || later.Duplicates != 1 {
+		t.Errorf("reports = %+v and %+v, want each copy counted as a duplicate, not as new", first, later)
+	}
+	in, err := h.tracker.Inbox(context.Background(), 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.UnknownPrice) != 1 || len(in.UnknownPrice[0].Listings) != 1 {
+		t.Errorf("inbox = %+v, want one Listing", in)
+	}
+	again, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: []tracker.SourceItem{textItem("g2", copied)}, pageSize: 5}, 10, c)
+	if err != nil || again.New+again.Duplicates != 0 {
+		t.Errorf("rerun = %+v, %v; want the copy remembered as seen", again, err)
+	}
+}
+
+func TestAnEditedRepostOfTheSameOfferAddsNoSecondListing(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		price := int64(1_200_000)
+		if strings.Contains(p.Text, "kontrakan") {
+			price = 2_000_000
+		}
+		return tracker.Classification{Kind: tracker.KindOffer, Price: price}
+	}}
+
+	report := h.curateWith(t, []tracker.SourceItem{
+		textItem("a", "kost tebet sisa 2 kamar 1,2jt WA 0812 1111 2222"),
+		textItem("b", "kost tebet sisa 1 kamar 1,2jt WA 0812 1111 2222"),
+		textItem("c", "kontrakan tebet 2jt WA 0812 1111 2222"),
+	}, c)
+
+	if report.Listings != 2 || report.Duplicates != 1 {
+		t.Errorf("report = %+v, want 2 listings and the edited repost as a duplicate", report)
+	}
+	in, err := h.tracker.Inbox(context.Background(), 3_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.InBudget) != 1 || len(in.InBudget[0].Listings) != 2 {
+		t.Errorf("inbox = %+v, want one number with the kost and the kontrakan", in)
+	}
+}
+
+func TestCopiesDoNotUseUpTheLimit(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{reply: offer}
+	items := []tracker.SourceItem{
+		textItem("a", "kost satu WA 0812 1111 2222"),
+		textItem("b", "kost satu WA 0812 1111 2222"),
+		textItem("c", "kost dua WA 0813 3333 4444"),
+	}
+
+	report, err := h.tracker.Curate(context.Background(), &fakeSource{name: "facebook", items: items, pageSize: 5}, 2, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.New != 2 || report.Duplicates != 1 || report.Listings != 2 {
+		t.Errorf("report = %+v, want both distinct posts read within a limit of 2", report)
+	}
+}

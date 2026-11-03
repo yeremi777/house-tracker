@@ -5,7 +5,7 @@
 1. **Telegram bot.** In Telegram, message @BotFather, send `/newbot`, and copy the token. Send your new bot any message. Get your chat id from @userinfobot.
 2. **Apify.** Sign up at console.apify.com. Copy the token from Settings > API & Integrations. The free plan needs no card.
 3. **OpenRouter.** Create a key at openrouter.ai/keys. Under Settings > Privacy, allow the providers of free models.
-4. **Keys.** Run `make setup`, then fill in `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SCRAPER_TOKEN`, and `LLM_API_KEY` in `.env`. Leave `GOOGLE_PLACES_API_KEY` empty.
+4. **Keys.** Run `make setup`, then fill in `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SCRAPER_TOKEN`, and `LLM_API_KEY` in `.env`. Leave `GOOGLE_PLACES_API_KEY` empty; [Phase 7](phases/7-google-maps.md) says how to get one.
 5. **Settings.** In `config.json`, check `facebook.groups`, `threads.keywords`, and `dashboard.budget`.
 6. **Link WhatsApp.**
    ```sh
@@ -13,34 +13,61 @@
    ```
    On your phone, open WhatsApp > Linked devices > Link a device > Link with phone number instead, and enter the code. Wait for `Linked.`. It takes up to a few minutes, because the tracker records your existing chats first.
 
+## Settings
+
+`.env` holds the keys:
+
+| Variable | For |
+|---|---|
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alerts and commands. Required: the tracker stops without them. |
+| `SCRAPER_TOKEN` | Facebook and Threads (an Apify token) |
+| `LLM_API_KEY` | The classifier (any OpenAI-compatible provider). Facebook and Threads need it too. |
+| `GOOGLE_PLACES_API_KEY` | Google Maps. Leave it empty to keep Maps off. |
+
+A Source without its keys is off, and the run log says why.
+
+`config.json` holds the rest:
+
+| Section | Sets |
+|---|---|
+| `database` | The SQLite file |
+| `send`, `remind` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval, reminder interval and window |
+| `dashboard` | Address (loopback only) and default Budget |
+| `curation.limits` | New posts read per run for each Source |
+| `facebook` | Public group URLs and posts per group |
+| `threads` | Search keywords and posts per keyword |
+| `maps` | Areas and house types to search |
+| `llm` | Base URL and model of the classifier |
+
 ## Each run
 
 1. Start the tracker. `make run` builds it, loads `.env`, and keeps the Mac awake, because a sleeping laptop sends nothing and misses alerts.
    ```sh
    make run
    ```
-2. Read the log. Each Source logs one line, such as `curation fb: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified`. Then `connected to whatsapp` shows.
+2. Read the log. Each Source logs one line, such as `curation facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified, 3 duplicates`. Then `connected to whatsapp` shows.
 3. Open `http://127.0.0.1:8080`.
-   - **Inbox**: tick the numbers to message and press **Queue selected**. For the No WhatsApp number section, open the post link, follow up yourself, and press **Done**.
+   - **Inbox**: tick the numbers to message and press **Queue selected**. For the Link-only Listings under No WhatsApp number, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.
+   - **Add listing**: a number you found yourself goes to the Inbox. `./tracker send <number> <kost|kontrakan>` queues it directly, after `make build`.
 4. Away from the laptop, send `/waiting`, `/chats`, or `/inbox` to your bot.
 5. Stop with Ctrl+C. The Queue keeps its Contacts until the next run.
 
-A run every two days stays inside the free Apify credit. For a cheaper run, read fewer posts:
+A run every two to three days stays inside the free Apify credit. For a cheaper run, read fewer posts:
 
 ```sh
-make run LIMIT=fb=10,threads=10
+make run LIMIT=facebook=10,threads=10
 ```
 
 ## When something goes wrong
 
 | Log line or alert | Meaning | Fix |
 |---|---|---|
-| `telegram bot token is required` or `fb source off: SCRAPER_TOKEN is not set` | A key is missing in `.env` | Fill it in, then `make run` again |
+| `telegram bot token is required` or `facebook source off: SCRAPER_TOKEN is not set` | A key is missing in `.env` | Fill it in, then `make run` again |
 | `not linked; run tracker pair <your number> first` | WhatsApp is not linked | Run `make pair NUMBER=08xxxxxxxxxx` |
 | `whatsapp session logged out`, and a Telegram alert | The device was removed on your phone | Run `make pair NUMBER=08xxxxxxxxxx` again |
 | `already linked; to pair again, ...` | An old link is still stored | Log the device out on your phone, run `make run` once, then pair |
 | `another process connected with this session` | Two trackers run at once | Stop the other one |
 | `classifier failed, so its posts are unclassified in the inbox` | The free model is busy or rate-limited | Nothing is lost: the next run reads them again. If it keeps failing, set another free model in `llm.model` |
-| `apify 402 ...` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `--limit` |
+| `apify 402 ...` | The monthly Apify credit is used up | Wait for the monthly reset, or lower `LIMIT` |
 | `send opener: ...` | One Opener failed to send | The Contact stays in the Queue and is tried again |

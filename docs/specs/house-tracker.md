@@ -16,7 +16,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 ## Phases
 1. **WhatsApp core**: `tracker pair`, `tracker send <phone> <kost|kontrakan>`, and `tracker run` link the account, send a rate-limited Opener, record every message in SQLite, and alert on Telegram; ends when AC-1 to AC-12 pass and the demo works against a second phone.
 2. **Inbox and dashboard**: a manual Source, the Inbox with Budget filter, the persistent Queue, and live conversation views; ends when AC-13 to AC-18 pass.
-3. **Curation**: Source items, skip-seen, and per-Source limits with the depth ceiling; ends when AC-19 to AC-21 and AC-23 pass.
+3. **Curation**: Source items, skip-seen, per-Source limits with the depth ceiling, and repeated posts read once; ends when AC-19 to AC-21, AC-23, and AC-37 pass.
 4. **Extraction and Facebook**: regex phones, batched LLM classification, link-only Listings, and the Apify Facebook Source; ends when AC-24 to AC-30, AC-32, and AC-33 pass.
 5. **Threads**: the Apify Threads Source, built against an actor whose output a test run with the operator's token confirmed; ends when AC-31 passes.
 6. **Telegram commands**: the bot answers the operator's commands while the tracker runs; ends when AC-34 to AC-36 pass.
@@ -47,10 +47,11 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-18: The conversation view updates over Server-Sent Events when a message arrives, without a page reload.
 
 ### Curation
-- AC-19: `tracker run` starts a Curation over every enabled Source before connecting the Queue, taking up to the per-Source limit given by `--limit` (for example `fb=30,threads=30,maps=20`).
+- AC-19: `tracker run` starts a Curation over every enabled Source before connecting the Queue, taking up to the per-Source limit given by `--limit` (for example `facebook=30,threads=30,maps=20`).
 - AC-20: Every fetched Source item is stored once by `(source, external_id)` with its outcome (`listing`, `seeker`, `other`, `no_phone`, `unclassified`); a seen Source item is skipped on every later Curation.
 - AC-21: A Curation takes unseen Source items newest first and keeps fetching older ones until it reaches the per-Source limit of unseen items or the depth ceiling (default 5 × limit fetched), whichever comes first.
-- AC-23: One phone number found on several Sources is one Contact with several Listings.
+- AC-23: One phone number found on several Sources is one Contact with several Listings; a Listing with the same number, house type, and price as an open Listing is not added again.
+- AC-37: A post whose text matches a post already read, ignoring case, spacing, punctuation, emoji, and links, is recorded as seen without going to the LLM and without a new Listing, in any Source, and does not count toward the limit.
 
 ### Extraction and social Sources
 - AC-24: A post with no text is stored as `no_phone` and never sent to the LLM; a post with text and no phone number is classified like any other post.
