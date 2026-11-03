@@ -22,6 +22,7 @@ House Tracker is a single-operator service that runs on the operator's laptop. I
 
 ## Invariants
 - A Contact receives at most one Opener, ever, and a number with an existing chat receives none.
+- A number becomes a Contact only through the operator: by approval, or by a message with a number that has a Listing. A chat with any other number is never tracked.
 - An Opener goes only to a Contact the operator approved, inside the send window, under the daily cap and the gap.
 - The tracker sends nothing but the Opener and never marks a message as read.
 - A Source item is read once, keyed by its Source and its Source's own id.

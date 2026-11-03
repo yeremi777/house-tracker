@@ -79,6 +79,9 @@ func Open(ctx context.Context, db *sql.DB, clock Clock) (*Tracker, error) {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return nil, fmt.Errorf("apply tracker schema: %w", err)
 	}
+	if _, err := db.ExecContext(ctx, `SELECT reached_by FROM contact LIMIT 0`); err != nil {
+		return nil, fmt.Errorf("the database has no contact.reached_by column; add it with: ALTER TABLE contact ADD COLUMN reached_by TEXT NOT NULL DEFAULT 'tracker' CHECK (reached_by IN ('tracker', 'you')): %w", err)
+	}
 	return &Tracker{db: db, clock: clock, subscribers: map[chan Phone]struct{}{}}, nil
 }
 
@@ -89,7 +92,8 @@ func (t *Tracker) RecordKnownChats(ctx context.Context, phones []Phone) error {
 			return fmt.Errorf("record known chat %s: %w", p, err)
 		}
 	}
-	return nil
+	_, err := t.TrackKnownLandlords(ctx)
+	return err
 }
 
 func (t *Tracker) Conversation(ctx context.Context, phone Phone) (Conversation, error) {
@@ -275,12 +279,20 @@ func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, is
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `SELECT name FROM contact WHERE phone = ?`, m.Phone.e164).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO known_chat (phone) VALUES (?) ON CONFLICT DO NOTHING`, m.Phone.e164); err != nil {
-			return "", false, fmt.Errorf("record known chat %s: %w", m.Phone, err)
+		if _, err := contactByYou(ctx, tx, m.Phone, t.clock.Now()); err != nil {
+			return "", false, err
 		}
-		return "", false, tx.Commit()
-	}
-	if err != nil {
+		var isContact bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM contact WHERE phone = ?)`, m.Phone.e164).Scan(&isContact); err != nil {
+			return "", false, fmt.Errorf("look up contact %s: %w", m.Phone, err)
+		}
+		if !isContact {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO known_chat (phone) VALUES (?) ON CONFLICT DO NOTHING`, m.Phone.e164); err != nil {
+				return "", false, fmt.Errorf("record known chat %s: %w", m.Phone, err)
+			}
+			return "", false, tx.Commit()
+		}
+	} else if err != nil {
 		return "", false, fmt.Errorf("look up contact %s: %w", m.Phone, err)
 	}
 	res, err := tx.ExecContext(ctx,
@@ -336,4 +348,27 @@ func (t *Tracker) publish(phone Phone) {
 		default:
 		}
 	}
+}
+
+// contactByYou makes phone a Contact reached by you when it has a Listing and no Contact yet, and reports whether it did.
+func contactByYou(ctx context.Context, tx *sql.Tx, phone Phone, now time.Time) (bool, error) {
+	res, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO contact (phone, house_type, status, reached_by, queued_at)
+		SELECT phone, house_type, 'sent', 'you', ? FROM listing WHERE phone = ? ORDER BY discovered_at, id LIMIT 1`,
+		now.UnixMilli(), phone.e164)
+	if err != nil {
+		return false, fmt.Errorf("track %s as a contact: %w", phone, err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// markReachedByYou records that you started the chat with a queued Contact, so it needs no Opener.
+func (t *Tracker) markReachedByYou(ctx context.Context, phone Phone) error {
+	if _, err := t.db.ExecContext(ctx,
+		`UPDATE contact SET status = 'sent', reached_by = 'you' WHERE phone = ? AND status = 'sending'`, phone.e164); err != nil {
+		return fmt.Errorf("mark %s reached by you: %w", phone, err)
+	}
+	t.publish(phone)
+	return nil
 }

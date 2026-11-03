@@ -14,7 +14,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - No paid LLM required; the default configuration runs on a free tier.
 
 ## Phases
-1. **WhatsApp core**: `tracker pair`, `tracker send <phone> <kost|kontrakan>`, and `tracker run` link the account, send a rate-limited Opener, record every message in SQLite, and alert on Telegram; ends when AC-1 to AC-12 pass and the demo works against a second phone.
+1. **WhatsApp core**: `tracker pair`, `tracker send <phone> <kost|kontrakan>`, and `tracker run` link the account, send a rate-limited Opener, record every message in SQLite, and alert on Telegram; ends when AC-1 to AC-12, AC-38, and AC-39 pass and the demo works against a second phone.
 2. **Inbox and dashboard**: a manual Source, the Inbox with Budget filter, the persistent Queue, and live conversation views; ends when AC-13 to AC-18 pass.
 3. **Curation**: Source items, skip-seen, per-Source limits with the depth ceiling, and repeated posts read once; ends when AC-19 to AC-21, AC-23, and AC-37 pass.
 4. **Extraction and Facebook**: regex phones, batched LLM classification, link-only Listings, and the Apify Facebook Source; ends when AC-24 to AC-30, AC-32, and AC-33 pass.
@@ -37,6 +37,8 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-10: An incoming message from a Contact sends one Telegram message with the Contact's name, the reply text, and a `wa.me` link; replies delivered while the service was off send one summary message on start instead.
 - AC-11: While a Contact stays Waiting on you, a Telegram reminder repeats every configured interval (default 30 min), only between 08:00 and 21:00 Asia/Jakarta.
 - AC-12: A logout or lost WhatsApp session sends a Telegram alert and exits with a non-zero status.
+- AC-38: A message in either direction with a number that has a Listing and is not a Contact makes it a Contact with status `sent` and `reached_by` `you`, with no Opener; its replies are alerted like any Contact's, and a number with no Listing stays a known chat.
+- AC-39: After each Curation, every known chat whose number has a Listing becomes a Contact reached by you, and a Listing added by hand for a known chat makes it one at once; the conversation list and `/chats` mark these Contacts "by you".
 
 ### Inbox and dashboard
 - AC-13: The dashboard listens on `127.0.0.1` only.

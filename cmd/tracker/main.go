@@ -164,6 +164,11 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	go bot.Listen(ctx, menu, answers.Answer)
 	readUnclassified(ctx, tr, classifier)
 	curate(ctx, tr, sources, limits, classifier)
+	if tracked, err := tr.TrackKnownLandlords(ctx); err != nil {
+		log.Printf("track existing chats with a listing: %v", err)
+	} else if tracked > 0 {
+		log.Printf("%d existing chats have a listing and are now tracked as contacts by you", tracked)
+	}
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
 		return err

@@ -148,7 +148,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   {{range .}}
   <a class="card row" href="/conversations/{{.Phone}}" style="text-decoration:none;color:inherit">
     <div class="grow"><span class="phone">{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</span><div class="muted">{{.HouseType}} · {{when .LastActivity}}</div></div>
-    {{if .WaitingOnYou}}<span class="tag waiting">waiting on you</span>{{else}}<span class="tag">{{.Status}}</span>{{end}}
+    {{if .WaitingOnYou}}<span class="tag waiting">waiting on you</span>{{else}}<span class="tag">{{.Status}}</span>{{end}}{{if eq .ReachedBy "you"}} <span class="tag">by you</span>{{end}}
   </a>
   {{else}}<p class="muted">No contacts yet. Approve numbers in the Inbox.</p>{{end}}
 </main>

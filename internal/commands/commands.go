@@ -107,6 +107,9 @@ func (c *Commands) chats(ctx context.Context) (string, error) {
 		if ct.WaitingOnYou {
 			state = "waiting on you"
 		}
+		if ct.ReachedBy == tracker.ReachedByYou {
+			state += " · by you"
+		}
 		fmt.Fprintf(&b, "\n- %s · %s · %s %s", name(ct.Name, ct.Phone), ct.HouseType, state, waLink(ct.Phone))
 	}
 	return b.String(), nil

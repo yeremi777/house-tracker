@@ -41,11 +41,18 @@ type Inbox struct {
 type Status string
 
 const (
-	StatusQueued       Status = "queued"
-	StatusSending      Status = "sending"
-	StatusSent         Status = "sent"
-	StatusNotOnWA      Status = "not_on_wa"
-	StatusExistingChat Status = "skipped_existing_chat"
+	StatusQueued  Status = "queued"
+	StatusSending Status = "sending"
+	StatusSent    Status = "sent"
+	StatusNotOnWA Status = "not_on_wa"
+)
+
+// ReachedBy says who started the chat with a Contact.
+type ReachedBy string
+
+const (
+	ReachedByTracker ReachedBy = "tracker"
+	ReachedByYou     ReachedBy = "you"
 )
 
 // ContactSummary is one Contact as the conversation list shows it.
@@ -54,13 +61,31 @@ type ContactSummary struct {
 	Name         string
 	HouseType    HouseType
 	Status       Status
+	ReachedBy    ReachedBy
 	LastActivity time.Time
 	WaitingOnYou bool
 }
 
-// AddListing records a Listing; its number shows in the Inbox until approved.
+// AddListing records a Listing; a number you already chat with becomes a Contact reached by you at once, any other waits in the Inbox.
 func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
-	if err := insertListing(ctx, t.db, l, "", t.clock.Now()); err != nil {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := insertListing(ctx, tx, l, "", t.clock.Now()); err != nil {
+		return err
+	}
+	var chatted bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?)`, l.Phone.e164).Scan(&chatted); err != nil {
+		return fmt.Errorf("look up chat history of %s: %w", l.Phone, err)
+	}
+	if chatted {
+		if _, err := contactByYou(ctx, tx, l.Phone, t.clock.Now()); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	t.publish(l.Phone)
@@ -221,7 +246,7 @@ func scanListing(rows *sql.Rows) (Listing, error) {
 // Contacts lists every Contact, the ones Waiting on you first, then the latest activity first.
 func (t *Tracker) Contacts(ctx context.Context) ([]ContactSummary, error) {
 	rows, err := t.db.QueryContext(ctx, `
-		SELECT c.phone, c.name, c.house_type, c.status,
+		SELECT c.phone, c.name, c.house_type, c.status, c.reached_by,
 			COALESCE((SELECT MAX(m.at) FROM message m WHERE m.phone = c.phone), c.queued_at) AS last_at,
 			COALESCE((SELECT m.direction FROM message m WHERE m.phone = c.phone ORDER BY m.at DESC, m.rowid DESC LIMIT 1), '') = 'in' AS waiting
 		FROM contact c
@@ -236,15 +261,17 @@ func (t *Tracker) Contacts(ctx context.Context) ([]ContactSummary, error) {
 			c         ContactSummary
 			houseType string
 			status    string
+			reachedBy string
 			lastMs    int64
 		)
-		if err := rows.Scan(&c.Phone.e164, &c.Name, &houseType, &status, &lastMs, &c.WaitingOnYou); err != nil {
+		if err := rows.Scan(&c.Phone.e164, &c.Name, &houseType, &status, &reachedBy, &lastMs, &c.WaitingOnYou); err != nil {
 			return nil, err
 		}
 		if c.HouseType, err = ParseHouseType(houseType); err != nil {
 			return nil, err
 		}
 		c.Status = Status(status)
+		c.ReachedBy = ReachedBy(reachedBy)
 		c.LastActivity = time.UnixMilli(lastMs)
 		contacts = append(contacts, c)
 	}
@@ -303,4 +330,48 @@ func (t *Tracker) MarkDone(ctx context.Context, id int64) error {
 	}
 	t.publish(Phone{})
 	return nil
+}
+
+// TrackKnownLandlords makes every known chat whose number has a Listing a Contact reached by you, and returns how many it made.
+func (t *Tracker) TrackKnownLandlords(ctx context.Context) (int, error) {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `
+		SELECT k.phone FROM known_chat k
+		WHERE EXISTS (SELECT 1 FROM listing l WHERE l.phone = k.phone) AND k.phone NOT IN (SELECT phone FROM contact)`)
+	if err != nil {
+		return 0, fmt.Errorf("read known landlords: %w", err)
+	}
+	var phones []Phone
+	for rows.Next() {
+		var p Phone
+		if err := rows.Scan(&p.e164); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		phones = append(phones, p)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	tracked := 0
+	for _, p := range phones {
+		added, err := contactByYou(ctx, tx, p, t.clock.Now())
+		if err != nil {
+			return 0, err
+		}
+		if added {
+			tracked++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if tracked > 0 {
+		t.publish(Phone{})
+	}
+	return tracked, nil
 }

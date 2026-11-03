@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS contact (
     name            TEXT NOT NULL DEFAULT '',
     house_type      TEXT NOT NULL CHECK (house_type IN ('kost', 'kontrakan')),
     status          TEXT NOT NULL CHECK (status IN ('queued', 'sending', 'sent', 'not_on_wa', 'skipped_existing_chat')),
+    reached_by      TEXT NOT NULL DEFAULT 'tracker' CHECK (reached_by IN ('tracker', 'you')),
     queued_at       INTEGER NOT NULL,
     opener_sent_at  INTEGER,
     last_alerted_at INTEGER
