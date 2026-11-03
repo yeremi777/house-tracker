@@ -17,7 +17,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 1. **WhatsApp core**: `tracker pair`, `tracker send <phone> <kost|kontrakan>`, and `tracker run` link the account, send a rate-limited Opener, record every message in SQLite, and alert on Telegram; ends when AC-1 to AC-12 pass and the demo works against a second phone.
 2. **Inbox and dashboard**: a manual Source, the Inbox with Budget filter, the persistent Queue, and live conversation views; ends when AC-13 to AC-18 pass.
 3. **Curation**: Source items, skip-seen, and per-Source limits with the depth ceiling; ends when AC-19 to AC-21 and AC-23 pass.
-4. **Extraction and Facebook**: regex phones, batched LLM classification, and the Apify Facebook Source; ends when AC-24 to AC-30 pass.
+4. **Extraction and Facebook**: regex phones, batched LLM classification, link-only Listings, and the Apify Facebook Source; ends when AC-24 to AC-30, AC-32, and AC-33 pass.
 5. **Threads**: the Apify Threads Source, built against an actor whose output a test run with the operator's token confirmed; ends when AC-31 passes.
 6. **Google Maps**: the Places Source, on only when `GOOGLE_PLACES_API_KEY` is set; ends when AC-22 passes against a live Text Search.
 
@@ -52,12 +52,14 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-23: One phone number found on several Sources is one Contact with several Listings.
 
 ### Extraction and social Sources
-- AC-24: A post with no phone number is stored as `no_phone` and never sent to the LLM.
+- AC-24: A post with no text is stored as `no_phone` and never sent to the LLM; a post with text and no phone number is classified like any other post.
 - AC-25: Posts with phone numbers go to the LLM in batches of at most 10, through an OpenAI-compatible `/chat/completions` endpoint whose base URL, key, and model are configuration.
 - AC-26: The LLM result labels each post `offer`, `seeker`, or `other`, and gives house type, monthly price in rupiah (`1.3jt` → `1300000`), area, and, when a post has several numbers, which one is the owner's; apartments, hotels, guest houses, and rooms rented by the hour or night are `other`.
 - AC-27: A Seeker post or `other` post never reaches the Inbox.
 - AC-28: An LLM response that is not valid JSON for the schema, or an HTTP 429 or other error, marks the affected posts `unclassified` and shows them in the Inbox with their raw text.
 - AC-29: A daily or weekly price is stored as unknown price.
+- AC-32: An offer post with no WhatsApp number becomes a link-only Listing, shown in the Inbox section "No WhatsApp number" with its post link under the same Budget rules, until the operator marks it done.
+- AC-33: Every Listing with a post link shows that link in the Inbox and on its Contact's conversation page.
 - AC-30: The Apify Facebook Source reads the newest posts of each configured public group in one actor run per Curation, keyed by Facebook post id, and never pages past them, so each run costs at most the configured posts per group.
 
 ### Threads
