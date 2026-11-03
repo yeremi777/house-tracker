@@ -12,12 +12,16 @@ _Avoid_: property type, category
 One advertised rental found on a Source, with its house type, price, and area when known.
 _Avoid_: post, ad, property
 
+**Link-only Listing**:
+A Listing whose post gives no WhatsApp number, followed up by hand through its post link.
+_Avoid_: lead, manual listing, dm listing
+
 **Contact**:
 One owner's WhatsApp number, which receives at most one Opener.
 _Avoid_: lead, owner, landlord, target
 
 **Source**:
-A place Listings come from: Google Maps, a Facebook group, Threads, or manual entry.
+A place Listings come from: a Facebook group, a Threads keyword search, Google Maps, or manual entry.
 _Avoid_: provider, platform, channel
 
 **Source item**:
@@ -37,7 +41,7 @@ A post by someone looking for a rental, never a Listing.
 _Avoid_: request post
 
 **Inbox**:
-The Contacts found by Searches that wait for the operator's approval.
+The Contacts found by Curations that wait for the operator's approval.
 _Avoid_: review queue, candidates
 
 **Queue**:
@@ -54,7 +58,8 @@ _Avoid_: unread, pending, needs reply
 
 ## Relationships
 
-- A **Contact** has one or more **Listings**; each **Listing** has exactly one **Contact**
+- A **Contact** has one or more **Listings**; each **Listing** with a WhatsApp number has exactly one **Contact**
+- A **Link-only Listing** has no **Contact** and never receives an **Opener**; the operator marks it done after following up
 - A **Curation** takes **Source items** from every **Source**; a **Source item** becomes at most one **Listing**
 - A **Seeker post** is a **Source item** that never becomes a **Listing**
 - The **Budget** decides which **Contacts** the **Inbox** shows; it never decides what a **Curation** keeps
@@ -76,5 +81,6 @@ _Avoid_: unread, pending, needs reply
 ## Flagged ambiguities
 
 - "lead" meant both a found post and the number to message. Resolved: the post is a **Listing**, the number is a **Contact**.
+- "no phone" meant both a post to drop and an offer to follow up by hand. Resolved: an offer without a number is a **Link-only Listing**; only posts without text are dropped.
 - "search" meant both one Curation and the Budget filter. Resolved: **Curation** collects, the **Budget** filters the **Inbox**.
 - "blast" suggested sending many messages without approval. Resolved: every **Opener** goes to an approved **Contact** in the **Queue**, under a rate limit.

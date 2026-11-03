@@ -1,0 +1,153 @@
+package commands_test
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/yeremi777/house-tracker/internal/commands"
+	"github.com/yeremi777/house-tracker/internal/tracker"
+)
+
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+func (c *clock) Sleep(ctx context.Context, d time.Duration) error {
+	c.now = c.now.Add(d)
+	return ctx.Err()
+}
+
+type quiet struct{}
+
+func (quiet) Notify(context.Context, string) error { return nil }
+
+type item struct{ items []tracker.SourceItem }
+
+func (s item) Name() string { return "fb" }
+func (s item) Page(context.Context, string) ([]tracker.SourceItem, string, error) {
+	return s.items, "", nil
+}
+
+type offers map[string]tracker.Classification
+
+func (o offers) Classify(_ context.Context, posts []tracker.PostToClassify) ([]tracker.Classification, error) {
+	out := make([]tracker.Classification, len(posts))
+	for i, p := range posts {
+		out[i] = o[strings.Fields(p.Text)[0]]
+	}
+	return out, nil
+}
+
+var wib = time.FixedZone("WIB", 7*60*60)
+
+func setup(t *testing.T) (*tracker.Tracker, *tracker.Runner, *commands.Commands) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "t.db")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	tr, err := tracker.Open(context.Background(), db, &clock{now: time.Date(2026, 11, 3, 9, 0, 0, 0, wib)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := tracker.NewRunner(tr, nil, quiet{}, tracker.Policy{DailyCap: 20, GapMin: time.Minute, GapMax: time.Minute,
+		SendFrom: 8, SendUntil: 20, RemindEvery: 30 * time.Minute, RemindFrom: 8, RemindUntil: 21, PollInterval: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := commands.New(tr, 1_300_000, "http://127.0.0.1:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr, r, c
+}
+
+func answer(t *testing.T, c *commands.Commands, text string) string {
+	t.Helper()
+	return c.Answer(context.Background(), text)
+}
+
+func TestWaitingListsWhoWaitsOnYouWithAWhatsAppLink(t *testing.T) {
+	tr, r, c := setup(t)
+	if got := answer(t, c, "/waiting"); got != "No one is waiting on you." {
+		t.Errorf("empty /waiting = %q", got)
+	}
+	ctx := context.Background()
+	p, _ := tracker.ParsePhone("081234567890")
+	if err := tr.AddListing(ctx, tracker.Listing{Phone: p, Source: "manual", HouseType: tracker.Kost}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Approve(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Receive(ctx, tracker.Message{ID: "in-1", Phone: p, Direction: tracker.Incoming, Text: "iya", PushName: "Bu Sari", At: time.Date(2026, 11, 3, 9, 10, 0, 0, wib)}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "1 contact waiting on you:\n- Bu Sari since 3 Nov 09:10 https://wa.me/6281234567890"
+	if got := answer(t, c, "/waiting@HouseTrackerBot"); got != want {
+		t.Errorf("/waiting = %q, want %q", got, want)
+	}
+	if got := answer(t, c, "/chats"); !strings.Contains(got, "Bu Sari") || !strings.Contains(got, "waiting on you") || !strings.Contains(got, "https://wa.me/6281234567890") {
+		t.Errorf("/chats = %q, want the contact, its state, and its link", got)
+	}
+}
+
+func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
+	tr, _, c := setup(t)
+	src := item{items: []tracker.SourceItem{
+		{ID: "a", Post: &tracker.Post{Text: "cheap kost WA 0812 1111 2222", URL: "https://facebook.com/a"}},
+		{ID: "b", Post: &tracker.Post{Text: "unpriced kost WA 0813 3333 4444", URL: "https://facebook.com/b"}},
+		{ID: "c", Post: &tracker.Post{Text: "dmonly kosan kuningan dm ya", URL: "https://threads.com/t/c"}},
+	}}
+	cls := offers{
+		"cheap":    {Kind: tracker.KindOffer, Price: 1_200_000, Area: "Tebet"},
+		"unpriced": {Kind: tracker.KindOffer},
+		"dmonly":   {Kind: tracker.KindOffer, Price: 1_100_000, Area: "Kuningan"},
+	}
+	if _, err := tr.Curate(context.Background(), src, 10, cls); err != nil {
+		t.Fatal(err)
+	}
+
+	got := answer(t, c, "/inbox")
+
+	for _, want := range []string{
+		"Inbox at Rp 1.300.000: 1 in budget, 1 price unknown, 1 without WhatsApp",
+		"Rp 1.200.000 · kost · Tebet · +6281211112222 https://facebook.com/a",
+		"Rp 1.100.000 · kost · Kuningan https://threads.com/t/c",
+		"Approve on the dashboard",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("/inbox misses %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestDashboardAndHelp(t *testing.T) {
+	_, _, c := setup(t)
+	if got := answer(t, c, "/dashboard"); !strings.Contains(got, "http://127.0.0.1:8080") || !strings.Contains(got, "laptop") {
+		t.Errorf("/dashboard = %q, want the address and that it opens on the laptop", got)
+	}
+	for _, text := range []string{"/help", "/start", "/unknown", "halo", "", "   "} {
+		if got := answer(t, c, text); !strings.Contains(got, "/waiting") || !strings.Contains(got, "/inbox") {
+			t.Errorf("%q = %q, want the command list", text, got)
+		}
+	}
+}
+
+func TestMenuListsEveryCommand(t *testing.T) {
+	_, _, c := setup(t)
+	var names []string
+	for _, m := range c.Menu() {
+		names = append(names, m.Command)
+	}
+	if strings.Join(names, ",") != "waiting,chats,inbox,dashboard,help" {
+		t.Errorf("menu = %v", names)
+	}
+}

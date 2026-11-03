@@ -1,0 +1,151 @@
+package tracker_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/yeremi777/house-tracker/internal/tracker"
+)
+
+// fakeSource serves items newest first in pages of pageSize and records every page it was asked for.
+type fakeSource struct {
+	name     string
+	items    []tracker.SourceItem
+	pageSize int
+	pages    int
+}
+
+func (f *fakeSource) Name() string { return f.name }
+
+func (f *fakeSource) Page(_ context.Context, cursor string) ([]tracker.SourceItem, string, error) {
+	f.pages++
+	start := 0
+	if cursor != "" {
+		start, _ = strconv.Atoi(cursor)
+	}
+	end := min(start+f.pageSize, len(f.items))
+	next := ""
+	if end < len(f.items) {
+		next = strconv.Itoa(end)
+	}
+	return f.items[start:end], next, nil
+}
+
+// post builds item n with a listing for a unique number, or without one when noPhone.
+func post(t *testing.T, n int, noPhone bool) tracker.SourceItem {
+	item := tracker.SourceItem{ID: fmt.Sprintf("p%d", n)}
+	if !noPhone {
+		item.Listing = &tracker.Listing{Phone: phone(t, fmt.Sprintf("0812000%05d", n)), HouseType: tracker.Kost}
+	}
+	return item
+}
+
+func newest(t *testing.T, from, to int) []tracker.SourceItem {
+	var items []tracker.SourceItem
+	for n := from; n >= to; n-- {
+		items = append(items, post(t, n, false))
+	}
+	return items
+}
+
+func (h *harness) curate(t *testing.T, src tracker.Source, limit int) tracker.CurationReport {
+	t.Helper()
+	report, err := h.tracker.Curate(context.Background(), src, limit, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func (h *harness) inboxPhones(t *testing.T) []string {
+	t.Helper()
+	inBudget, unknown := h.inbox(t, 1_300_000)
+	all := append(inBudget, unknown...)
+	slices.Sort(all)
+	return all
+}
+
+func TestCurationTakesNewItemsFirstThenGoesDeeper(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	src := &fakeSource{name: "fb", items: newest(t, 10, 1), pageSize: 3}
+
+	first := h.curate(t, src, 3)
+	if first.New != 3 || first.Listings != 3 || len(h.inboxPhones(t)) != 3 {
+		t.Fatalf("first curation = %+v with %d inbox numbers, want 3 new listings", first, len(h.inboxPhones(t)))
+	}
+
+	src.items = append([]tracker.SourceItem{post(t, 11, false)}, src.items...)
+	second := h.curate(t, src, 3)
+
+	if second.New != 3 || second.Fetched != 6 {
+		t.Errorf("second curation = %+v, want 3 new of 6 fetched (p11, then skip p10-p8, then p7-p6)", second)
+	}
+	var want []string
+	for n := 6; n <= 11; n++ {
+		want = append(want, post(t, n, false).Listing.Phone.String())
+	}
+	if got := h.inboxPhones(t); !slices.Equal(got, want) {
+		t.Errorf("inbox = %v, want %v", got, want)
+	}
+}
+
+func TestCurationStopsAtTheDepthCeiling(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	src := &fakeSource{name: "fb", items: newest(t, 30, 1), pageSize: 4}
+	h.curate(t, src, 30)
+
+	src.items = append(newest(t, 31, 31), src.items...)
+	report := h.curate(t, src, 2)
+
+	if report.Fetched != 10 || report.New != 1 {
+		t.Errorf("report = %+v, want 10 fetched (5 x limit 2) and 1 new", report)
+	}
+}
+
+func TestCurationRemembersItemsWithoutAPhone(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	src := &fakeSource{name: "maps", items: []tracker.SourceItem{post(t, 2, true), post(t, 1, false)}, pageSize: 5}
+
+	first := h.curate(t, src, 5)
+	second := h.curate(t, src, 5)
+
+	if first.New != 2 || first.Listings != 1 {
+		t.Errorf("first = %+v, want 2 new items, 1 listing", first)
+	}
+	if second.New != 0 || second.Fetched != 2 {
+		t.Errorf("second = %+v, want both items skipped as seen", second)
+	}
+}
+
+func TestOneNumberFromTwoSourcesIsOneInboxEntry(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	shared := post(t, 7, false)
+	maps := &fakeSource{name: "maps", items: []tracker.SourceItem{shared}, pageSize: 5}
+	fb := &fakeSource{name: "fb", items: []tracker.SourceItem{shared}, pageSize: 5}
+
+	h.curate(t, maps, 5)
+	h.curate(t, fb, 5)
+
+	in, err := h.tracker.Inbox(context.Background(), 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.UnknownPrice) != 1 || len(in.UnknownPrice[0].Listings) != 2 {
+		t.Fatalf("inbox = %+v, want one number with two listings", in)
+	}
+	sources := []string{in.UnknownPrice[0].Listings[0].Source, in.UnknownPrice[0].Listings[1].Source}
+	slices.Sort(sources)
+	if !slices.Equal(sources, []string{"fb", "maps"}) {
+		t.Errorf("listing sources = %v, want fb and maps", sources)
+	}
+}
+
+func TestCurateRefusesANonPositiveLimit(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	if _, err := h.tracker.Curate(context.Background(), &fakeSource{name: "fb", pageSize: 1}, 0, nil); err == nil {
+		t.Error("Curate with limit 0 succeeded, want error")
+	}
+}

@@ -1,0 +1,400 @@
+package tracker
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// SourceItem is one post or place: a Listing when the Source reads it, a Post when Curate must.
+type SourceItem struct {
+	ID      string
+	Listing *Listing
+	Post    *Post
+}
+
+// Post is a free-text social media post.
+type Post struct {
+	Text string
+	URL  string
+}
+
+type Kind string
+
+const (
+	KindOffer  Kind = "offer"
+	KindSeeker Kind = "seeker"
+	KindOther  Kind = "other"
+)
+
+// PostToClassify is a post with the Indonesian mobile numbers found in its text.
+type PostToClassify struct {
+	Text   string
+	Phones []Phone
+}
+
+// Classification is what a Classifier read from one post; a zero field means the post did not say.
+type Classification struct {
+	Kind       Kind
+	HouseType  HouseType
+	Price      int64
+	Area       string
+	OwnerPhone Phone
+}
+
+// Classifier reads posts in one batch and returns one Classification per post, in order.
+type Classifier interface {
+	Classify(ctx context.Context, posts []PostToClassify) ([]Classification, error)
+}
+
+// Source pages through its items, newest first where it has an order.
+type Source interface {
+	Name() string
+	// Page returns the items at cursor and the next cursor; "" is the first page and the end.
+	Page(ctx context.Context, cursor string) (items []SourceItem, next string, err error)
+}
+
+// CurationReport counts what one Curation of one Source did.
+type CurationReport struct {
+	Source        string
+	Fetched       int
+	New           int
+	Listings      int
+	LinkOnly      int
+	Unclassified  int
+	ClassifyError error
+}
+
+// classifyBatch stays small because free models can take over a minute for a handful of posts.
+const classifyBatch = 5
+
+type pendingPost struct {
+	id     string
+	post   Post
+	phones []Phone
+}
+
+// Curate reads up to limit unseen items from src, fetching at most five times limit.
+func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
+	report := CurationReport{Source: src.Name()}
+	if limit < 1 {
+		return report, fmt.Errorf("curation limit for %s must be at least 1", report.Source)
+	}
+	var batch []pendingPost
+	flush := func() error {
+		err := t.classifyAndRecord(ctx, &report, classifier, batch)
+		batch = nil
+		return err
+	}
+	ceiling := 5 * limit
+	cursor := ""
+	for report.New < limit && report.Fetched < ceiling {
+		items, next, err := src.Page(ctx, cursor)
+		if err != nil {
+			return report, errors.Join(fmt.Errorf("curate %s: %w", report.Source, err), flush())
+		}
+		for _, item := range items {
+			if report.New == limit || report.Fetched == ceiling {
+				break
+			}
+			report.Fetched++
+			if item.ID == "" {
+				return report, errors.Join(fmt.Errorf("%s returned an item without an id", report.Source), flush())
+			}
+			seen, err := t.isSeen(ctx, report.Source, item.ID)
+			if err != nil {
+				return report, errors.Join(err, flush())
+			}
+			if seen || slices.ContainsFunc(batch, func(p pendingPost) bool { return p.id == item.ID }) {
+				continue
+			}
+			report.New++
+			if item.Post == nil {
+				outcome := "no_phone"
+				if item.Listing != nil {
+					outcome = "listing"
+				}
+				if err := t.recordItem(ctx, &report, item.ID, outcome, item.Listing); err != nil {
+					return report, errors.Join(err, flush())
+				}
+				continue
+			}
+			if strings.TrimSpace(item.Post.Text) == "" {
+				if err := t.recordItem(ctx, &report, item.ID, "no_phone", nil); err != nil {
+					return report, errors.Join(err, flush())
+				}
+				continue
+			}
+			batch = append(batch, pendingPost{id: item.ID, post: *item.Post, phones: phonesIn(item.Post.Text)})
+			if len(batch) == classifyBatch {
+				if err := flush(); err != nil {
+					return report, err
+				}
+			}
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	return report, flush()
+}
+
+// classifyAndRecord classifies a batch; a missing or failing classifier leaves it unclassified.
+func (t *Tracker) classifyAndRecord(ctx context.Context, report *CurationReport, classifier Classifier, batch []pendingPost) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	var results []Classification
+	if classifier != nil {
+		inputs := make([]PostToClassify, len(batch))
+		for i, p := range batch {
+			inputs[i] = PostToClassify{Text: p.post.Text, Phones: p.phones}
+		}
+		var err error
+		results, err = classifier.Classify(ctx, inputs)
+		if err == nil && len(results) != len(batch) {
+			err = fmt.Errorf("classifier returned %d results for %d posts", len(results), len(batch))
+		}
+		if err != nil {
+			report.ClassifyError = err
+			results = nil
+		}
+	}
+	for i, p := range batch {
+		var c *Classification
+		if results != nil {
+			c = &results[i]
+		}
+		outcome, listing := reading(p, c)
+		if outcome == "unclassified" {
+			report.Unclassified++
+		}
+		if err := t.recordItem(ctx, report, p.id, outcome, listing); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reading turns a post and its Classification into an outcome and a Listing; an unclear house type reads as kost.
+func reading(p pendingPost, c *Classification) (string, *Listing) {
+	listing := &Listing{HouseType: Kost, URL: p.post.URL, Note: p.post.Text}
+	if len(p.phones) > 0 {
+		listing.Phone = p.phones[0]
+	}
+	if c == nil || (c.Kind != KindOffer && c.Kind != KindSeeker && c.Kind != KindOther) {
+		listing.Note = unclassifiedMark + p.post.Text
+		return "unclassified", listing
+	}
+	if c.Kind != KindOffer {
+		return string(c.Kind), nil
+	}
+	if slices.Contains(p.phones, c.OwnerPhone) {
+		listing.Phone = c.OwnerPhone
+	}
+	if c.HouseType != (HouseType{}) {
+		listing.HouseType = c.HouseType
+	}
+	if c.Price > 0 {
+		listing.Price = c.Price
+	}
+	listing.Area = c.Area
+	if listing.Phone == (Phone{}) {
+		return "no_phone", listing
+	}
+	return "listing", listing
+}
+
+var (
+	phoneInText = regexp.MustCompile(`(?:\+62|62|0)[\s.\-]*8[\d\s.\-]{7,16}\d`)
+	lastGroup   = regexp.MustCompile(`[\s.\-]+\d+$`)
+)
+
+// phonesIn finds the distinct Indonesian mobile numbers in text, trimming digit groups that run on.
+func phonesIn(text string) []Phone {
+	var phones []Phone
+	for _, raw := range phoneInText.FindAllString(text, -1) {
+		for candidate := raw; candidate != ""; candidate = lastGroup.ReplaceAllString(candidate, "") {
+			if p, err := ParsePhone(candidate); err == nil {
+				if !slices.Contains(phones, p) {
+					phones = append(phones, p)
+				}
+				break
+			}
+			if !lastGroup.MatchString(candidate) {
+				break
+			}
+		}
+	}
+	return phones
+}
+
+func (t *Tracker) isSeen(ctx context.Context, source, id string) (bool, error) {
+	var seen bool
+	err := t.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM source_item WHERE source = ? AND external_id = ?)`, source, id).Scan(&seen)
+	if err != nil {
+		return false, fmt.Errorf("look up %s item %s: %w", source, id, err)
+	}
+	return seen, nil
+}
+
+// recordItem stores an item's outcome together with its Listing.
+func (t *Tracker) recordItem(ctx context.Context, report *CurationReport, id, outcome string, listing *Listing) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO source_item (source, external_id, outcome, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		report.Source, id, outcome, t.clock.Now().UnixMilli())
+	if err != nil {
+		return fmt.Errorf("record %s item %s: %w", report.Source, id, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	linkOnly := listing != nil && listing.Phone == (Phone{})
+	if listing != nil {
+		l := *listing
+		l.Source = report.Source
+		if err := insertListing(ctx, tx, l, id, t.clock.Now()); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	switch {
+	case linkOnly:
+		report.LinkOnly++
+	case listing != nil:
+		report.Listings++
+	}
+	if listing != nil {
+		t.publish(listing.Phone)
+	}
+	return nil
+}
+
+// unclassifiedMark starts the note of a Listing the classifier has not read.
+const unclassifiedMark = "[unclassified] "
+
+// ReReadReport counts what one ReadUnclassified did.
+type ReReadReport struct {
+	Read    int
+	Kept    int
+	Dropped int
+}
+
+type unreadListing struct {
+	id         int64
+	source     string
+	externalID sql.NullString
+	post       pendingPost
+}
+
+// ReadUnclassified sends open unclassified Listings to classifier again; a failed batch waits for the next run.
+func (t *Tracker) ReadUnclassified(ctx context.Context, classifier Classifier) (ReReadReport, error) {
+	var report ReReadReport
+	if classifier == nil {
+		return report, nil
+	}
+	unread, err := t.unclassified(ctx)
+	if err != nil {
+		return report, err
+	}
+	for start := 0; start < len(unread); start += classifyBatch {
+		batch := unread[start:min(start+classifyBatch, len(unread))]
+		inputs := make([]PostToClassify, len(batch))
+		for i, u := range batch {
+			inputs[i] = PostToClassify{Text: u.post.post.Text, Phones: u.post.phones}
+		}
+		results, err := classifier.Classify(ctx, inputs)
+		if err == nil && len(results) != len(batch) {
+			err = fmt.Errorf("classifier returned %d results for %d posts", len(results), len(batch))
+		}
+		if err != nil {
+			return report, err
+		}
+		for i, u := range batch {
+			outcome, listing := reading(u.post, &results[i])
+			if err := t.applyReading(ctx, u, outcome, listing); err != nil {
+				return report, err
+			}
+			report.Read++
+			if listing == nil {
+				report.Dropped++
+			} else {
+				report.Kept++
+			}
+		}
+	}
+	return report, nil
+}
+
+func (t *Tracker) unclassified(ctx context.Context) ([]unreadListing, error) {
+	rows, err := t.db.QueryContext(ctx,
+		`SELECT id, source, external_id, url, note FROM listing WHERE done_at IS NULL AND note LIKE ? ORDER BY id`,
+		unclassifiedMark+"%")
+	if err != nil {
+		return nil, fmt.Errorf("read unclassified listings: %w", err)
+	}
+	defer rows.Close()
+	var unread []unreadListing
+	for rows.Next() {
+		var (
+			u    unreadListing
+			note string
+		)
+		if err := rows.Scan(&u.id, &u.source, &u.externalID, &u.post.post.URL, &note); err != nil {
+			return nil, err
+		}
+		u.post.post.Text = strings.TrimPrefix(note, unclassifiedMark)
+		u.post.phones = phonesIn(u.post.post.Text)
+		unread = append(unread, u)
+	}
+	return unread, rows.Err()
+}
+
+// applyReading updates an unclassified Listing for an offer and removes it otherwise.
+func (t *Tracker) applyReading(ctx context.Context, u unreadListing, outcome string, listing *Listing) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if listing == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM listing WHERE id = ?`, u.id)
+	} else {
+		_, err = tx.ExecContext(ctx,
+			`UPDATE listing SET phone = ?, house_type = ?, price = ?, area = ?, note = ? WHERE id = ?`,
+			sql.NullString{String: listing.Phone.e164, Valid: listing.Phone != (Phone{})},
+			listing.HouseType.name,
+			sql.NullInt64{Int64: listing.Price, Valid: listing.Price > 0},
+			listing.Area, listing.Note, u.id)
+	}
+	if err != nil {
+		return fmt.Errorf("apply the reading of listing %d: %w", u.id, err)
+	}
+	if u.externalID.Valid {
+		if _, err := tx.ExecContext(ctx, `UPDATE source_item SET outcome = ? WHERE source = ? AND external_id = ?`,
+			outcome, u.source, u.externalID.String); err != nil {
+			return fmt.Errorf("record the reading of %s item %s: %w", u.source, u.externalID.String, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if listing != nil {
+		t.publish(listing.Phone)
+	} else {
+		t.publish(Phone{})
+	}
+	return nil
+}

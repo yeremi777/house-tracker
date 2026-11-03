@@ -1,0 +1,49 @@
+{
+  "database": "tracker.db",
+  "send": {
+    "daily_cap": 20,
+    "gap_min": "60s",
+    "gap_max": "180s",
+    "typing_min": "3s",
+    "typing_max": "6s",
+    "from_hour": 8,
+    "until_hour": 20,
+    "poll_interval": "30s"
+  },
+  "remind": {
+    "every": "30m",
+    "from_hour": 8,
+    "until_hour": 21
+  },
+  "dashboard": {
+    "address": "127.0.0.1:8080",
+    "budget": 1300000
+  },
+  "curation": {
+    "limits": {
+      "fb": 30,
+      "threads": 30,
+      "maps": 20
+    }
+  },
+  "facebook": {
+    "groups": [
+      "https://www.facebook.com/groups/1115221459440605",
+      "https://www.facebook.com/groups/217816678089235",
+      "https://www.facebook.com/groups/440638535047205"
+    ],
+    "posts_per_group": 10
+  },
+  "threads": {
+    "keywords": ["kost jakarta selatan", "kost jakarta"],
+    "posts_per_keyword": 10
+  },
+  "maps": {
+    "areas": ["Tebet", "Menteng Dalam", "Asem Baris", "Kalibata", "Pancoran"],
+    "house_types": ["kost"]
+  },
+  "llm": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": "nvidia/nemotron-3.5-super-vl:free"
+  }
+}

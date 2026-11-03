@@ -1,0 +1,176 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.}} · House Tracker</title>
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+  --accent: #1f6f5c; --accent-text: #ffffff; --warn: #a3401d; --in: #eef4f1; --out: #f1f1ee;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --surface: #1f1f1d; --text: #ececea; --muted: #a0a09a; --line: #34342f;
+    --accent: #5fb39b; --accent-text: #0f1a17; --warn: #e08a68; --in: #1d2a26; --out: #262623; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; gap: 20px; align-items: baseline; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
+header strong { font-size: 16px; }
+nav { display: flex; gap: 16px; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a[aria-current] { color: var(--text); font-weight: 600; }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 16px; }
+h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.row { display: flex; gap: 12px; align-items: flex-start; }
+.grow { flex: 1; min-width: 0; }
+.muted { color: var(--muted); }
+.phone { font-variant-numeric: tabular-nums; font-weight: 600; }
+.listing { margin-top: 4px; }
+.price { font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.tag.waiting { border-color: var(--warn); color: var(--warn); }
+.error { color: var(--warn); }
+form.inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+label { display: block; margin: 12px 0 4px; font-weight: 600; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; }
+form.inline input { width: 160px; }
+input[type=checkbox] { width: auto; margin-top: 4px; }
+button { font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+.actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); }
+a { color: var(--accent); }
+.messages { display: flex; flex-direction: column; gap: 8px; }
+.bubble { max-width: 78%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.in { background: var(--in); align-self: flex-start; }
+.bubble.out { background: var(--out); align-self: flex-end; }
+.bubble time { display: block; font-size: 12px; color: var(--muted); }
+#live { display: none; }
+#live.show { display: block; }
+</style>
+</head>
+{{end}}
+
+{{define "nav"}}<header>
+  <strong>House Tracker</strong>
+  <nav>
+    <a href="/" {{if eq . "inbox"}}aria-current="page"{{end}}>Inbox</a>
+    <a href="/listings/new" {{if eq . "new"}}aria-current="page"{{end}}>Add listing</a>
+    <a href="/conversations" {{if eq . "conversations"}}aria-current="page"{{end}}>Conversations</a>
+  </nav>
+</header>
+{{end}}
+
+{{define "live-swap"}}<script>
+new EventSource("/events").addEventListener("change", async () => {
+  const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+  document.querySelector("main").replaceWith(page.querySelector("main"));
+});
+</script>
+{{end}}
+
+{{define "listing"}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener">open post</a>{{end}}{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</div>{{end}}
+
+{{define "entries"}}{{range .}}
+<div class="card row">
+  <input type="checkbox" name="phone" value="{{.Phone}}" id="p{{.Phone}}" aria-label="Approve {{.Phone}}">
+  <div class="grow">
+    <label for="p{{.Phone}}" class="phone" style="margin:0">{{.Phone}}</label>
+    {{range .Listings}}{{template "listing" .}}{{end}}
+  </div>
+</div>
+{{else}}<p class="muted">Nothing here.</p>{{end}}{{end}}
+
+{{define "inbox"}}{{template "head" "Inbox"}}
+<body>
+{{template "nav" "inbox"}}
+<main>
+  <h1>Inbox</h1>
+  <form class="inline" method="get" action="/">
+    <span>Budget Rp</span><input name="budget" value="{{.Budget}}" inputmode="numeric" aria-label="Budget in rupiah">
+    <button type="submit">Filter</button>
+    <span class="muted">up to Rp {{rupiah .Budget}} a month</span>
+  </form>
+  {{range .Errors}}<p class="error">{{.}}</p>{{end}}
+  <p id="live" class="muted">New listings arrived. <a href="">Reload</a> to see them.</p>
+  <form method="post" action="/approve">
+    <input type="hidden" name="budget" value="{{.Budget}}">
+    <section id="in-budget"><h2>In budget</h2>{{template "entries" .Inbox.InBudget}}</section>
+    <section id="unknown-price"><h2>Price unknown</h2>{{template "entries" .Inbox.UnknownPrice}}</section>
+    <div class="actions"><button type="submit">Queue selected</button> <span class="muted">Openers go out 08:00–20:00 WIB under the daily cap.</span></div>
+  </form>
+  <section id="link-only"><h2>No WhatsApp number</h2>
+    <p class="muted">Follow these up yourself through the post, then mark them done.</p>
+    {{range .Inbox.LinkOnly}}
+    <div class="card row">
+      <div class="grow">{{template "listing" .}}</div>
+      <form method="post" action="/link-only/{{.ID}}/done"><input type="hidden" name="budget" value="{{$.Budget}}"><button type="submit">Done</button></form>
+    </div>
+    {{else}}<p class="muted">Nothing here.</p>{{end}}
+  </section>
+</main>
+<script>
+new EventSource("/events").addEventListener("change", () => document.getElementById("live").classList.add("show"));
+</script>
+</body>
+</html>{{end}}
+
+{{define "new-listing"}}{{template "head" "Add listing"}}
+<body>
+{{template "nav" "new"}}
+<main>
+  <h1>Add listing</h1>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  <form method="post" action="/listings" class="card">
+    <label for="phone">WhatsApp number</label>
+    <input id="phone" name="phone" value="{{.Phone}}" placeholder="0812 3456 7890" required>
+    <label for="house_type">House type</label>
+    <select id="house_type" name="house_type">
+      <option value="kost" {{if eq .HouseType "kost"}}selected{{end}}>kost</option>
+      <option value="kontrakan" {{if eq .HouseType "kontrakan"}}selected{{end}}>kontrakan</option>
+    </select>
+    <label for="price">Monthly price <span class="muted">(optional, e.g. 1.200.000 or 1,2jt)</span></label>
+    <input id="price" name="price" value="{{.Price}}" inputmode="decimal">
+    <label for="note">Note <span class="muted">(optional)</span></label>
+    <textarea id="note" name="note" rows="3">{{.Note}}</textarea>
+    <p><button type="submit">Add to inbox</button></p>
+  </form>
+</main>
+</body>
+</html>{{end}}
+
+{{define "conversations"}}{{template "head" "Conversations"}}
+<body>
+{{template "nav" "conversations"}}
+<main>
+  <h1>Conversations</h1>
+  {{range .}}
+  <a class="card row" href="/conversations/{{.Phone}}" style="text-decoration:none;color:inherit">
+    <div class="grow"><span class="phone">{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</span><div class="muted">{{.HouseType}} · {{when .LastActivity}}</div></div>
+    {{if .WaitingOnYou}}<span class="tag waiting">waiting on you</span>{{else}}<span class="tag">{{.Status}}</span>{{end}}
+  </a>
+  {{else}}<p class="muted">No contacts yet. Approve numbers in the Inbox.</p>{{end}}
+</main>
+{{template "live-swap"}}
+</body>
+</html>{{end}}
+
+{{define "conversation"}}{{template "head" "Conversation"}}
+<body>
+{{template "nav" "conversations"}}
+<main>
+  <h1>{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</h1>
+  <p><a href="{{waLink .Phone}}">Open in WhatsApp</a></p>
+  {{if .Listings}}<h2>Listings</h2>{{range .Listings}}{{template "listing" .}}{{end}}{{end}}
+  {{if .Locations}}<h2>Locations</h2>
+  {{range .Locations}}<div><a href="{{mapsLink .}}">{{if .MapsURL}}{{.MapsURL}}{{else}}Shared pin {{.Coordinates.Lat}}, {{.Coordinates.Lng}}{{end}}</a></div>{{end}}{{end}}
+  <h2>Messages</h2>
+  <div class="messages">
+  {{range .Messages}}<div class="bubble {{if incoming .Direction}}in{{else}}out{{end}}">{{.Text}}<time>{{when .At}}</time></div>
+  {{else}}<p class="muted">No messages yet.</p>{{end}}
+  </div>
+</main>
+{{template "live-swap"}}
+</body>
+</html>{{end}}
