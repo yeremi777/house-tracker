@@ -5,7 +5,7 @@ The tracker reads public Facebook groups and keeps only real kost and kontrakan 
 ## What it does
 
 - Reads the newest posts of each group in `facebook.groups` through an Apify scraper.
-- Sends every post with text to an LLM, 10 posts per request.
+- Sends every post with text to an LLM, 5 posts per request.
 - The LLM marks each post **offer**, **seeker**, or **other**. Seeker and other posts are dropped.
 - The LLM reads kost or kontrakan. The Opener uses this word.
 - The LLM reads the monthly price in rupiah, such as `1,3jt` → `1300000`, the area, and the owner's number when a post has several.

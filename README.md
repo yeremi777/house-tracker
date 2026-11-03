@@ -81,7 +81,7 @@ A Source without its keys is off, and `tracker run` logs why.
 |---|---|---|
 | Facebook, 3 groups × 10 posts | about $0.17 | Apify free plan: $5 a month |
 | Threads, 2 keywords | about $0.20 (12 to 15 posts per keyword) | the same Apify credit |
-| Classifier | 1 request per 10 posts with text | OpenRouter free models: 50 requests a day |
+| Classifier | 1 request per 5 posts with text | OpenRouter free models: 50 requests a day |
 | Google Maps | one call per page of up to 20 places | 1,000 calls a month |
 
 Facebook and Threads together cost about $0.37 a run. The free Apify credit covers about 13 runs a month, so a run every two days fits.
