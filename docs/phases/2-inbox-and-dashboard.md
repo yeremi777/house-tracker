@@ -21,4 +21,4 @@ A local web page where you choose which Contacts get an Opener.
 
 ## Use
 
-Open `http://10.10.0.39:8080` while `make run` runs. Settings: `dashboard` in `config.json` (address and default Budget).
+Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` over the VPN, while `make run` runs. Settings: `dashboard` in `config.json` (addresses and default Budget).

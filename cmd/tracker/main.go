@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -138,20 +139,27 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	if err != nil {
 		return err
 	}
-	listener, err := dashboard.Listen(cfg.Dashboard.Address)
-	if err != nil {
-		return err
+	if len(cfg.Dashboard.Addresses) == 0 {
+		return errors.New("config: dashboard.addresses needs at least one address")
 	}
 	site := &http.Server{Handler: pages, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		if err := site.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("dashboard stopped: %v", err)
-		}
-	}()
 	defer site.Close()
+	var dashboardURLs []string
+	for _, addr := range cfg.Dashboard.Addresses {
+		listener, err := dashboard.Listen(addr)
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := site.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("dashboard on %s stopped: %v", addr, err)
+			}
+		}()
+		dashboardURLs = append(dashboardURLs, "http://"+listener.Addr().String())
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	dashboardURL := "http://" + listener.Addr().String()
+	dashboardURL := strings.Join(dashboardURLs, " or ")
 	log.Printf("dashboard at %s", dashboardURL)
 	answers, err := commands.New(tr, cfg.Dashboard.Budget, dashboardURL)
 	if err != nil {
