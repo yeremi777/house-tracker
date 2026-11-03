@@ -11,7 +11,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 type fakeLIDs map[types.JID]types.JID

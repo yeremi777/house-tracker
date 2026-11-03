@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // Classifier reads kost and kontrakan posts through any OpenAI-compatible chat completions endpoint.

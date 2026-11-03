@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // fakeClassifier answers each post with reply(post) and records the batch sizes it was given.

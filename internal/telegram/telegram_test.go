@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"house-tracker/internal/telegram"
+	"github.com/yeremi777/house-tracker/internal/telegram"
 )
 
 func TestNotifySendsThePlainTextToTheChat(t *testing.T) {

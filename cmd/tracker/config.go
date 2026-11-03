@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 type config struct {

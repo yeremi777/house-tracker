@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // Threads reads recent posts matching keywords through the watcher.data/search-threads-by-keywords actor.

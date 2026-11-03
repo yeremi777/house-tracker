@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // fakeSource serves items newest first in pages of pageSize and records every page it was asked for.

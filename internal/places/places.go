@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // Query is one Text Search, such as kost in Tebet.

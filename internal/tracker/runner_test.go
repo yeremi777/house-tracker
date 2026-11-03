@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 func TestOpenerGreetingFollowsTheWIBHourAtSendTime(t *testing.T) {

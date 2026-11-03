@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 func (h *harness) list(t *testing.T, raw string, ht tracker.HouseType, price *tracker.Price) tracker.Phone {

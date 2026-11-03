@@ -17,8 +17,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"house-tracker/internal/dashboard"
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/dashboard"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 type clock struct{ now time.Time }

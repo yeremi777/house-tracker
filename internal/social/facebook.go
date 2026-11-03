@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 // Facebook reads the newest posts of public groups through the apify/facebook-groups-scraper actor.

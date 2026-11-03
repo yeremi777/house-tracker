@@ -10,7 +10,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 var wib = time.FixedZone("WIB", 7*60*60)

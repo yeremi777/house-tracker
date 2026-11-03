@@ -1,4 +1,4 @@
-module house-tracker
+module github.com/yeremi777/house-tracker
 
 go 1.26.5
 

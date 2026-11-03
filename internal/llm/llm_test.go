@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"house-tracker/internal/llm"
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/llm"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 func reply(content string) string {

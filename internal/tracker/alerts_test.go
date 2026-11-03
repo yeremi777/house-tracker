@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 func TestRepliesFromBeforeStartArriveAsOneSummary(t *testing.T) {

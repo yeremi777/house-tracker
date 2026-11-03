@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 func (h *harness) receive(t *testing.T, m tracker.Message) {

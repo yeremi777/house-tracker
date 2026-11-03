@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"house-tracker/internal/social"
+	"github.com/yeremi777/house-tracker/internal/social"
 )
 
 const kostSearch = "kost jakarta selatan"

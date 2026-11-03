@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"house-tracker/internal/places"
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/places"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 type request struct {

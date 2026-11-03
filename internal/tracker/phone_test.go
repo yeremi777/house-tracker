@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/tracker"
 )
 
 func TestParsePhoneNormalizesIndonesianMobileNumbers(t *testing.T) {
