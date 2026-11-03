@@ -54,7 +54,7 @@ To queue a number you found yourself, use the dashboard's **Add listing** page, 
 | Variable | For |
 |---|---|
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alerts |
-| `APIFY_TOKEN` | Facebook and Threads |
+| `SCRAPER_TOKEN` | Facebook and Threads |
 | `LLM_API_KEY` | The classifier (any OpenAI-compatible provider) |
 | `GOOGLE_PLACES_API_KEY` | Google Maps |
 

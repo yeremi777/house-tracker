@@ -15,13 +15,13 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"house-tracker/internal/dashboard"
-	"house-tracker/internal/llm"
-	"house-tracker/internal/places"
-	"house-tracker/internal/social"
-	"house-tracker/internal/telegram"
-	"house-tracker/internal/tracker"
-	"house-tracker/internal/whatsapp"
+	"github.com/yeremi777/house-tracker/internal/dashboard"
+	"github.com/yeremi777/house-tracker/internal/llm"
+	"github.com/yeremi777/house-tracker/internal/places"
+	"github.com/yeremi777/house-tracker/internal/social"
+	"github.com/yeremi777/house-tracker/internal/telegram"
+	"github.com/yeremi777/house-tracker/internal/tracker"
+	"github.com/yeremi777/house-tracker/internal/whatsapp"
 )
 
 const usage = `usage:
@@ -29,7 +29,7 @@ const usage = `usage:
   tracker [-config config.json] send <number> <kost|kontrakan> queue an Opener
   tracker [-config config.json] run [--limit fb=30,threads=30] curate listings, send queued Openers, watch replies
 
-run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, APIFY_TOKEN with LLM_API_KEY for the fb and
+run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, SCRAPER_TOKEN with LLM_API_KEY for the fb and
 threads sources, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
 
 func main() {
@@ -181,7 +181,7 @@ func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	token := os.Getenv("APIFY_TOKEN")
+	token := os.Getenv("SCRAPER_TOKEN")
 	if socialOn("fb", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
 		fb, err := social.NewFacebook("https://api.apify.com", token, cfg.Facebook.Groups, cfg.Facebook.PostsPerGroup)
 		if err != nil {
@@ -249,7 +249,7 @@ func socialOn(name string, configured bool, setting, token string, classifier tr
 	case !configured:
 		log.Printf("%s source off: no %s in the config", name, setting)
 	case token == "":
-		log.Printf("%s source off: APIFY_TOKEN is not set", name)
+		log.Printf("%s source off: SCRAPER_TOKEN is not set", name)
 	case classifier == nil:
 		log.Printf("%s source off: LLM_API_KEY is not set", name)
 	default:
