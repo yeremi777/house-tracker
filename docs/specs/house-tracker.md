@@ -38,7 +38,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-11: While a Contact stays Waiting on you, a Telegram reminder repeats every configured interval (default 30 min), only between 08:00 and 21:00 Asia/Jakarta.
 - AC-12: A logout or lost WhatsApp session sends a Telegram alert and exits with a non-zero status.
 - AC-38: A message in either direction with a number that has a Listing and is not a Contact makes it a Contact with status `sent` and `reached_by` `you`, with no Opener; its replies are alerted like any Contact's, and a number with no Listing stays a known chat.
-- AC-39: After each Curation, every known chat whose number has a Listing becomes a Contact reached by you; the conversation list and `/chats` mark these Contacts "by you".
+- AC-39: After each Curation, every known chat whose number has a Listing becomes a Contact reached by you, and a Listing added by hand for a known chat makes it one at once; the conversation list and `/chats` mark these Contacts "by you".
 
 ### Inbox and dashboard
 - AC-13: The dashboard listens on `127.0.0.1` only.

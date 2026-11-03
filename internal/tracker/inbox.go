@@ -67,9 +67,29 @@ type ContactSummary struct {
 	WaitingOnYou bool
 }
 
-// AddListing records a Listing; its number shows in the Inbox until approved.
+// AddListing records a Listing; a number you already chat with becomes a Contact reached by you at once, any other waits in the Inbox.
 func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
-	if err := insertListing(ctx, t.db, l, "", t.clock.Now()); err != nil {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := insertListing(ctx, tx, l, "", t.clock.Now()); err != nil {
+		return err
+	}
+	var chatted bool
+	err = tx.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?1) AND NOT EXISTS (SELECT 1 FROM contact WHERE phone = ?1)`,
+		l.Phone.e164).Scan(&chatted)
+	if err != nil {
+		return fmt.Errorf("look up chat history of %s: %w", l.Phone, err)
+	}
+	if chatted {
+		if _, err := contactByYou(ctx, tx, l.Phone, t.clock.Now()); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	t.publish(l.Phone)

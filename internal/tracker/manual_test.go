@@ -80,7 +80,7 @@ func TestKnownChatsWithAListingBecomeTrackedContacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.clock.now = h.clock.now.Add(time.Hour)
-	h.list(t, "081111111111", tracker.Kost, 1_000_000)
+	h.curateWith(t, []tracker.SourceItem{textItem("post", "kost tebet 1jt WA 0811 1111 1111")}, &fakeClassifier{reply: offer})
 
 	tracked, err := h.tracker.TrackKnownLandlords(ctx)
 	if err != nil {
@@ -101,5 +101,28 @@ func TestKnownChatsWithAListingBecomeTrackedContacts(t *testing.T) {
 	}
 	if again, err := h.tracker.TrackKnownLandlords(ctx); err != nil || again != 0 {
 		t.Errorf("second pass = %d, %v; want nothing new", again, err)
+	}
+}
+
+func TestAddingAListingForANumberYouAlreadyChatTracksItAtOnce(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	p := phone(t, "081234567890")
+	h.receive(t, tracker.Message{ID: "phone-1", Phone: p, Direction: tracker.Outgoing, Text: "halo pak, dapat nomor dari postingan", At: at(3, 9, 5)})
+	if _, ok := h.contact(t, p); ok {
+		t.Fatal("the number became a Contact before it had a Listing")
+	}
+
+	if err := h.tracker.AddListing(ctx, tracker.Listing{Phone: p, Source: "manual", HouseType: tracker.Kontrakan, Note: "dari threads"}); err != nil {
+		t.Fatal(err)
+	}
+
+	c, ok := h.contact(t, p)
+	if !ok || c.ReachedBy != tracker.ReachedByYou || c.HouseType != tracker.Kontrakan {
+		t.Fatalf("contact = %+v (found %v), want a kontrakan Contact reached by you", c, ok)
+	}
+	h.receive(t, reply(p, "in-1", "iya mas", at(3, 9, 30)))
+	if len(h.notifier.texts) != 1 {
+		t.Errorf("alerts = %q, want the reply alerted", h.notifier.texts)
 	}
 }
