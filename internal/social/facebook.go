@@ -14,30 +14,23 @@ import (
 	"house-tracker/internal/tracker"
 )
 
-// Group is one public Facebook group and the house type its posts are about.
-type Group struct {
-	URL       string
-	HouseType tracker.HouseType
-}
-
 // Facebook reads the newest posts of public groups through the apify/facebook-groups-scraper actor.
 type Facebook struct {
 	actor         actor
-	groups        []Group
+	groups        []string
 	postsPerGroup int
 }
 
-func NewFacebook(baseURL, token string, groups []Group, postsPerGroup int) (*Facebook, error) {
+// NewFacebook reads the groups at the given URLs; each post's house type comes from the post itself.
+func NewFacebook(baseURL, token string, groups []string, postsPerGroup int) (*Facebook, error) {
 	switch {
 	case len(groups) == 0:
 		return nil, errors.New("at least one facebook group is required")
 	case postsPerGroup < 1:
 		return nil, errors.New("posts per facebook group must be at least 1")
 	}
-	for _, g := range groups {
-		if strings.TrimSpace(g.URL) == "" || g.HouseType == (tracker.HouseType{}) {
-			return nil, fmt.Errorf("facebook group %+v needs a url and a house type", g)
-		}
+	if slices.ContainsFunc(groups, func(g string) bool { return strings.TrimSpace(g) == "" }) {
+		return nil, errors.New("facebook group urls must not be empty")
 	}
 	a, err := newActor(baseURL, token, "apify~facebook-groups-scraper")
 	if err != nil {
@@ -74,10 +67,10 @@ func (f *Facebook) Page(ctx context.Context, cursor string) ([]tracker.SourceIte
 	var items []tracker.SourceItem
 	for _, p := range posts {
 		if p.Error != "" || p.ID == "" {
-			log.Printf("fb group %s: skipped an item: %s", group.URL, cmp.Or(p.Error, "no post id"))
+			log.Printf("fb group %s: skipped an item: %s", group, cmp.Or(p.Error, "no post id"))
 			continue
 		}
-		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL, HouseType: group.HouseType}})
+		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL}})
 	}
 	next := ""
 	if index+1 < len(f.groups) {
@@ -92,14 +85,14 @@ func postedAt(p groupPost) time.Time {
 	return t
 }
 
-func (f *Facebook) run(ctx context.Context, group Group) ([]groupPost, error) {
+func (f *Facebook) run(ctx context.Context, group string) ([]groupPost, error) {
 	posts, err := runActor[groupPost](ctx, f.actor, map[string]any{
-		"startUrls":    []map[string]string{{"url": group.URL}},
+		"startUrls":    []map[string]string{{"url": group}},
 		"resultsLimit": f.postsPerGroup,
 		"viewOption":   "CHRONOLOGICAL",
 	})
 	if err != nil {
-		return nil, fmt.Errorf("fb group %s: %w", group.URL, err)
+		return nil, fmt.Errorf("fb group %s: %w", group, err)
 	}
 	return posts, nil
 }

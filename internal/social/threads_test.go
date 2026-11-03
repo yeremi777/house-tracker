@@ -6,10 +6,9 @@ import (
 	"testing"
 
 	"house-tracker/internal/social"
-	"house-tracker/internal/tracker"
 )
 
-var kostSearch = social.Keyword{Text: "kost jakarta selatan", HouseType: tracker.Kost}
+const kostSearch = "kost jakarta selatan"
 
 const threadsPosts = `[
   {"id": "401", "url": "https://threads.com/t/older", "created_at": "1793679000", "text": "kost tebet 1jt WA 0812"},
@@ -18,7 +17,7 @@ const threadsPosts = `[
 
 func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 	srv, calls := fakeApify(t, 200, threadsPosts)
-	th, err := social.NewThreads(srv.URL, "apify_api_secret", []social.Keyword{kostSearch}, 10)
+	th, err := social.NewThreads(srv.URL, "apify_api_secret", []string{kostSearch}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +38,7 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 	if len(items) != 2 || items[0].ID != "402" || items[1].ID != "401" || next != "" {
 		t.Fatalf("items = %+v, next = %q; want 402 then 401 and no next page", items, next)
 	}
-	if p := items[0].Post; p == nil || p.Text != "masih ada 1 kamar kost lenteng agung" || p.URL != "https://threads.com/t/newer" || p.HouseType != tracker.Kost {
+	if p := items[0].Post; p == nil || p.Text != "masih ada 1 kamar kost lenteng agung" || p.URL != "https://threads.com/t/newer" {
 		t.Errorf("first item = %+v", items[0])
 	}
 	if th.Name() != "threads" {
@@ -49,8 +48,7 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 
 func TestThreadsPageRunsOneKeywordPerPage(t *testing.T) {
 	srv, calls := fakeApify(t, 200, `[{"id": "a", "text": "x"}]`, `[{"id": "b", "text": "y"}]`)
-	kontrakan := social.Keyword{Text: "kontrakan jakarta selatan", HouseType: tracker.Kontrakan}
-	th, err := social.NewThreads(srv.URL, "t", []social.Keyword{kostSearch, kontrakan}, 5)
+	th, err := social.NewThreads(srv.URL, "t", []string{kostSearch, "kontrakan jakarta selatan"}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,14 +62,14 @@ func TestThreadsPageRunsOneKeywordPerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if second[0].ID != "b" || second[0].Post.HouseType != tracker.Kontrakan || last != "" || (*calls)[1].Body["keywords"].([]any)[0] != "kontrakan jakarta selatan" {
+	if second[0].ID != "b" || last != "" || (*calls)[1].Body["keywords"].([]any)[0] != "kontrakan jakarta selatan" {
 		t.Errorf("second page = %+v, cursor %q, input %v", second, last, (*calls)[1].Body)
 	}
 }
 
 func TestThreadsPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 	srv, _ := fakeApify(t, 402, `{"error": {"type": "not-enough-usage-to-run-paid-actor", "message": "You have exceeded your free usage"}}`)
-	th, err := social.NewThreads(srv.URL, "apify_api_secret", []social.Keyword{kostSearch}, 5)
+	th, err := social.NewThreads(srv.URL, "apify_api_secret", []string{kostSearch}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,14 +84,13 @@ func TestThreadsPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 func TestNewThreadsRefusesMissingSettings(t *testing.T) {
 	for name, args := range map[string]struct {
 		token    string
-		keywords []social.Keyword
+		keywords []string
 		posts    int
 	}{
-		"no token":      {"", []social.Keyword{kostSearch}, 5},
+		"no token":      {"", []string{kostSearch}, 5},
 		"no keywords":   {"t", nil, 5},
-		"no posts":      {"t", []social.Keyword{kostSearch}, 0},
-		"empty keyword": {"t", []social.Keyword{{HouseType: tracker.Kost}}, 5},
-		"no house type": {"t", []social.Keyword{{Text: "kost"}}, 5},
+		"no posts":      {"t", []string{kostSearch}, 0},
+		"empty keyword": {"t", []string{""}, 5},
 	} {
 		if _, err := social.NewThreads("https://api.apify.com", args.token, args.keywords, args.posts); err == nil {
 			t.Errorf("%s: NewThreads succeeded, want error", name)

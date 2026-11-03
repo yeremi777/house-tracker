@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"house-tracker/internal/social"
-	"house-tracker/internal/tracker"
 )
 
 type call struct {
@@ -31,7 +30,7 @@ func fakeApify(t *testing.T, status int, responses ...string) (*httptest.Server,
 	return srv, &calls
 }
 
-var kostGroup = social.Group{URL: "https://www.facebook.com/groups/infokostjakarta", HouseType: tracker.Kost}
+const kostGroup = "https://www.facebook.com/groups/infokostjakarta"
 
 const posts = `[
   {"id": "old", "url": "https://www.facebook.com/groups/1/posts/old", "time": "2026-11-01T08:00:00.000Z", "text": "kost tebet 1jt WA 0812"},
@@ -41,7 +40,7 @@ const posts = `[
 
 func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 	srv, calls := fakeApify(t, 200, posts)
-	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []social.Group{kostGroup}, 30)
+	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []string{kostGroup}, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,22 +55,21 @@ func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 		t.Errorf("call = %s with %q", c.Path, c.Auth)
 	}
 	start := c.Body["startUrls"].([]any)[0].(map[string]any)["url"]
-	if start != kostGroup.URL || c.Body["resultsLimit"] != float64(30) || c.Body["viewOption"] != "CHRONOLOGICAL" {
+	if start != kostGroup || c.Body["resultsLimit"] != float64(30) || c.Body["viewOption"] != "CHRONOLOGICAL" {
 		t.Errorf("input = %v", c.Body)
 	}
 	if len(items) != 2 || items[0].ID != "new" || items[1].ID != "old" || next != "" {
 		t.Fatalf("items = %+v, next = %q; want new then old, skipping the error item, and no next page", items, next)
 	}
 	p := items[0].Post
-	if p == nil || p.Text != "kost setiabudi 1,2jt" || p.URL != "https://www.facebook.com/groups/1/posts/new" || p.HouseType != tracker.Kost || items[0].Listing != nil {
+	if p == nil || p.Text != "kost setiabudi 1,2jt" || p.URL != "https://www.facebook.com/groups/1/posts/new" || items[0].Listing != nil {
 		t.Errorf("first item = %+v", items[0])
 	}
 }
 
 func TestPageRunsOneGroupPerPage(t *testing.T) {
 	srv, calls := fakeApify(t, 200, `[{"id": "a", "text": "x"}]`, `[{"id": "b", "text": "y"}]`)
-	kontrakan := social.Group{URL: "https://www.facebook.com/groups/kontrakanjakarta", HouseType: tracker.Kontrakan}
-	fb, err := social.NewFacebook(srv.URL, "t", []social.Group{kostGroup, kontrakan}, 5)
+	fb, err := social.NewFacebook(srv.URL, "t", []string{kostGroup, "https://www.facebook.com/groups/kontrakanjakarta"}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,14 +83,14 @@ func TestPageRunsOneGroupPerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if first[0].ID != "a" || second[0].ID != "b" || second[0].Post.HouseType != tracker.Kontrakan || last != "" || len(*calls) != 2 {
+	if first[0].ID != "a" || second[0].ID != "b" || last != "" || len(*calls) != 2 || (*calls)[1].Body["startUrls"].([]any)[0].(map[string]any)["url"] != "https://www.facebook.com/groups/kontrakanjakarta" {
 		t.Errorf("pages = %+v / %+v, final cursor %q", first, second, last)
 	}
 }
 
 func TestPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 	srv, _ := fakeApify(t, 401, `{"error": {"type": "user-or-token-not-found", "message": "User was not found or authentication token is not valid"}}`)
-	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []social.Group{kostGroup}, 5)
+	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []string{kostGroup}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,14 +105,13 @@ func TestPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 func TestNewFacebookRefusesMissingSettings(t *testing.T) {
 	for name, args := range map[string]struct {
 		token  string
-		groups []social.Group
+		groups []string
 		posts  int
 	}{
-		"no token":      {"", []social.Group{kostGroup}, 5},
-		"no groups":     {"t", nil, 5},
-		"no posts":      {"t", []social.Group{kostGroup}, 0},
-		"no group url":  {"t", []social.Group{{HouseType: tracker.Kost}}, 5},
-		"no house type": {"t", []social.Group{{URL: kostGroup.URL}}, 5},
+		"no token":  {"", []string{kostGroup}, 5},
+		"no groups": {"t", nil, 5},
+		"no posts":  {"t", []string{kostGroup}, 0},
+		"empty url": {"t", []string{" "}, 5},
 	} {
 		if _, err := social.NewFacebook("https://api.apify.com", args.token, args.groups, args.posts); err == nil {
 			t.Errorf("%s: NewFacebook succeeded, want error", name)

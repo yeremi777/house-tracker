@@ -238,7 +238,7 @@ func policy() tracker.Policy {
 
 func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price *tracker.Price) {
 	t.Helper()
-	src := &oneItem{item: tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://threads.com/t/" + id, HouseType: tracker.Kost}}}
+	src := &oneItem{item: tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://threads.com/t/" + id}}}
 	c := classifyAs{tracker.Classification{Kind: tracker.KindOffer, Price: price, Area: "Kuningan"}}
 	if _, err := tr.Curate(context.Background(), src, 5, c); err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestInboxListsLinkOnlyListingsWithTheirPostUntilDone(t *testing.T) {
 
 func TestListingsShowTheirPostLink(t *testing.T) {
 	tr, srv := setup(t)
-	src := &oneItem{item: tracker.SourceItem{ID: "p1", Post: &tracker.Post{Text: "kost tebet WA 0812 3456 7890", URL: "https://facebook.com/groups/1/posts/p1", HouseType: tracker.Kost}}}
+	src := &oneItem{item: tracker.SourceItem{ID: "p1", Post: &tracker.Post{Text: "kost tebet WA 0812 3456 7890", URL: "https://facebook.com/groups/1/posts/p1"}}}
 	if _, err := tr.Curate(context.Background(), src, 5, classifyAs{tracker.Classification{Kind: tracker.KindOffer}}); err != nil {
 		t.Fatal(err)
 	}

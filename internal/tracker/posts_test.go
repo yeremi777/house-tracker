@@ -35,7 +35,7 @@ func offer(p tracker.PostToClassify) tracker.Classification {
 }
 
 func textItem(id, text string) tracker.SourceItem {
-	return tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://facebook.com/" + id, HouseType: tracker.Kost}}
+	return tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://facebook.com/" + id}}
 }
 
 func (h *harness) curateWith(t *testing.T, items []tracker.SourceItem, c tracker.Classifier) tracker.CurationReport {
@@ -270,5 +270,32 @@ func TestConversationShowsTheContactsListings(t *testing.T) {
 
 	if len(c.Listings) != 1 || c.Listings[0].URL != "https://facebook.com/post" {
 		t.Errorf("listings = %+v, want the post with its link", c.Listings)
+	}
+}
+
+func TestThePostDecidesKostOrKontrakanWithKostWhenUnclear(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		if strings.Contains(p.Text, "kontrakan") {
+			return tracker.Classification{Kind: tracker.KindOffer, HouseType: tracker.Kontrakan}
+		}
+		return tracker.Classification{Kind: tracker.KindOffer}
+	}}
+
+	h.curateWith(t, []tracker.SourceItem{
+		textItem("a", "kontrakan 2 kamar WA 0812 1111 2222"),
+		textItem("b", "kamar kosong WA 0813 3333 4444"),
+	}, c)
+
+	in, err := h.tracker.Inbox(context.Background(), 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := map[string]tracker.HouseType{}
+	for _, e := range in.UnknownPrice {
+		types[e.Phone.String()] = e.Listings[0].HouseType
+	}
+	if types["+6281211112222"] != tracker.Kontrakan || types["+6281333334444"] != tracker.Kost {
+		t.Errorf("house types = %v, want kontrakan from the post and kost when the post does not say", types)
 	}
 }

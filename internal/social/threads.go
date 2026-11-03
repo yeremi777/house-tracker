@@ -12,30 +12,23 @@ import (
 	"house-tracker/internal/tracker"
 )
 
-// Keyword is one Threads search and the house type its posts are about.
-type Keyword struct {
-	Text      string
-	HouseType tracker.HouseType
-}
-
 // Threads reads recent posts matching keywords through the watcher.data/search-threads-by-keywords actor.
 type Threads struct {
 	actor           actor
-	keywords        []Keyword
+	keywords        []string
 	postsPerKeyword int
 }
 
-func NewThreads(baseURL, token string, keywords []Keyword, postsPerKeyword int) (*Threads, error) {
+// NewThreads searches each keyword; each post's house type comes from the post itself.
+func NewThreads(baseURL, token string, keywords []string, postsPerKeyword int) (*Threads, error) {
 	switch {
 	case len(keywords) == 0:
 		return nil, errors.New("at least one threads keyword is required")
 	case postsPerKeyword < 1:
 		return nil, errors.New("posts per threads keyword must be at least 1")
 	}
-	for _, k := range keywords {
-		if strings.TrimSpace(k.Text) == "" || k.HouseType == (tracker.HouseType{}) {
-			return nil, fmt.Errorf("threads keyword %+v needs text and a house type", k)
-		}
+	if slices.ContainsFunc(keywords, func(k string) bool { return strings.TrimSpace(k) == "" }) {
+		return nil, errors.New("threads keywords must not be empty")
 	}
 	a, err := newActor(baseURL, token, "watcher.data~search-threads-by-keywords")
 	if err != nil {
@@ -76,21 +69,21 @@ func (t *Threads) Page(ctx context.Context, cursor string) ([]tracker.SourceItem
 	}
 	keyword := t.keywords[index]
 	posts, err := runActor[threadsPost](ctx, t.actor, map[string]any{
-		"keywords":           []string{keyword.Text},
+		"keywords":           []string{keyword},
 		"maxItemsPerKeyword": t.postsPerKeyword,
 		"sortByRecent":       true,
 	})
 	if err != nil {
-		return nil, "", fmt.Errorf("threads search %q: %w", keyword.Text, err)
+		return nil, "", fmt.Errorf("threads search %q: %w", keyword, err)
 	}
 	slices.SortStableFunc(posts, func(a, b threadsPost) int { return int(b.CreatedAt - a.CreatedAt) })
 	var items []tracker.SourceItem
 	for _, p := range posts {
 		if p.ID == "" {
-			log.Printf("threads search %q: skipped an item without a post id", keyword.Text)
+			log.Printf("threads search %q: skipped an item without a post id", keyword)
 			continue
 		}
-		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL, HouseType: keyword.HouseType}})
+		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL}})
 	}
 	next := ""
 	if index+1 < len(t.keywords) {

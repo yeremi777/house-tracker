@@ -19,11 +19,10 @@ type SourceItem struct {
 	Post    *Post
 }
 
-// Post is a free-text social media post; HouseType is what its group or search is about.
+// Post is a free-text social media post.
 type Post struct {
-	Text      string
-	URL       string
-	HouseType HouseType
+	Text string
+	URL  string
 }
 
 type Kind string
@@ -186,8 +185,9 @@ func (t *Tracker) classifyAndRecord(ctx context.Context, report *CurationReport,
 
 // reading turns a post and its Classification (nil when unread) into an outcome and, for offers and unread posts,
 // a Listing; a post without a number gives a Listing with a zero Phone, which is a Link-only Listing.
+// A post that does not say kost or kontrakan is read as kost, since an Opener has to name one.
 func reading(p pendingPost, c *Classification) (string, *Listing) {
-	listing := &Listing{HouseType: p.post.HouseType, URL: p.post.URL, Note: p.post.Text}
+	listing := &Listing{HouseType: Kost, URL: p.post.URL, Note: p.post.Text}
 	if len(p.phones) > 0 {
 		listing.Phone = p.phones[0]
 	}
