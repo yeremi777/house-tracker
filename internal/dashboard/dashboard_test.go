@@ -401,6 +401,25 @@ func TestDeleteSelectedRemovesOnlyCheckedItems(t *testing.T) {
 	}
 }
 
+func TestAnotherSiteCannotPostToTheDashboard(t *testing.T) {
+	_, srv := setup(t)
+	addManual(t, srv, "081111111111", "kost", "")
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/approve", strings.NewReader("phone=%2B6281111111111"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-site POST /approve = %d, want 403", resp.StatusCode)
+	}
+	if !strings.Contains(section(get(t, srv, "/"), "unknown-price"), "+6281111111111") {
+		t.Error("a cross-site POST approved the number")
+	}
+}
+
 func TestEveryPageLinksEverySectionAndMarksItsOwn(t *testing.T) {
 	_, srv := setup(t)
 	for path, current := range map[string]string{"/": "/", "/checked": "/checked", "/conversations": "/conversations", "/listings/new": "/listings/new"} {

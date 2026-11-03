@@ -29,7 +29,7 @@ type dashboard struct {
 	pages   *template.Template
 }
 
-// New serves the Inbox, Checked, manual listings, and live conversations at a default budget.
+// New serves the Inbox, Checked, manual listings, and live conversations at a default budget, refusing cross-site form posts.
 func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	if budget <= 0 {
 		return nil, errors.New("dashboard budget must be positive")
@@ -59,7 +59,7 @@ func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	mux.HandleFunc("GET /conversations", d.conversations)
 	mux.HandleFunc("GET /conversations/{phone}", d.conversation)
 	mux.HandleFunc("GET /events", d.events)
-	return mux, nil
+	return http.NewCrossOriginProtection().Handler(mux), nil
 }
 
 // Listen binds addr after checking that it is a loopback or private address, such as a VPN IP.
@@ -123,7 +123,7 @@ func (d *dashboard) showInbox(w http.ResponseWriter, r *http.Request, budget int
 	d.render(w, status, "inbox", inboxPage{Budget: budget, Inbox: in, Errors: problems})
 }
 
-// eachPhone applies act to every selected Inbox number, such as Approve or Skip.
+// eachPhone applies act to every selected Inbox number.
 func (d *dashboard) eachPhone(w http.ResponseWriter, r *http.Request, act func(context.Context, tracker.Phone) error) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
