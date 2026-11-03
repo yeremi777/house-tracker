@@ -21,4 +21,4 @@ A local web page where you choose which Contacts get an Opener.
 
 ## Use
 
-Open `http://127.0.0.1:8080` while `./tracker run` runs. Settings: `dashboard` in `config.json` (address and default Budget).
+Open `http://127.0.0.1:8080` while `make run` runs. Settings: `dashboard` in `config.json` (address and default Budget).

@@ -24,8 +24,8 @@ The tracker sends each Contact one Opener from your own WhatsApp number and tell
 ## Use
 
 ```sh
-./tracker pair 08xxxxxxxxxx   # once; enter the code on your phone
-./tracker run
+make pair NUMBER=08xxxxxxxxxx   # once; enter the code on your phone
+make run
 ```
 
 Settings: `send` and `remind` in `config.json`. Why the tracker uses your personal number: [ADR 0001](../adr/0001-personal-number-linked-device.md).

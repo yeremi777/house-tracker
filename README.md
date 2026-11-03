@@ -40,16 +40,16 @@ It runs on your laptop. It collects Listings from Facebook groups, Threads, and 
 Requirements: Go 1.26, a WhatsApp account, a Telegram bot, an [Apify](https://apify.com) account, and an [OpenRouter](https://openrouter.ai) key. The full guide, with daily use and fixes for common errors, is [docs/running.md](docs/running.md).
 
 ```sh
-cp .env.example .env           # fill in the keys
-go build -o tracker ./cmd/tracker
-set -a; . ./.env; set +a
-./tracker pair 08xxxxxxxxxx    # your own number; enter the code under Linked devices > Link with phone number
-./tracker run                  # curate, then send and watch; Ctrl+C stops it
+make setup                     # creates .env; fill in the keys
+make pair NUMBER=08xxxxxxxxxx  # your own number; enter the code under Linked devices > Link with phone number
+make run                       # curate, then send and watch; Ctrl+C stops it
 ```
+
+`make` lists every command.
 
 `tracker pair` records your existing chats, so the tracker skips those numbers.
 
-To add a number you found yourself, use the dashboard's **Add listing** page. The Listing then waits in the Inbox for approval. `./tracker send <number> <kost|kontrakan>` queues a number directly.
+To add a number you found yourself, use the dashboard's **Add listing** page. The Listing then waits in the Inbox for approval. `./tracker send <number> <kost|kontrakan>` queues a number directly, after `make build`.
 
 ### Environment
 
