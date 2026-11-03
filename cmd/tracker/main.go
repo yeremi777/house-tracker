@@ -128,7 +128,13 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	if err != nil {
 		return err
 	}
-	pages, err := dashboard.New(tr, cfg.Dashboard.Budget)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	curator, err := tracker.NewCurator(ctx, tr, sources, cfg.Curation.Limits, time.Duration(cfg.Curation.MaxAge), classifier, bot)
+	if err != nil {
+		return err
+	}
+	pages, err := dashboard.New(tr, cfg.Dashboard.Budget, curator)
 	if err != nil {
 		return err
 	}
@@ -151,12 +157,6 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 		link := commands.DashboardLink{Where: dashboard.Where(listener.Addr()), URL: "http://" + listener.Addr().String()}
 		log.Printf("dashboard on %s: %s", link.Where, link.URL)
 		links = append(links, link)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	curator, err := tracker.NewCurator(ctx, tr, sources, cfg.Curation.Limits, time.Duration(cfg.Curation.MaxAge), classifier, bot)
-	if err != nil {
-		return err
 	}
 	answers, err := commands.New(tr, cfg.Dashboard.Budget, links, curator)
 	if err != nil {

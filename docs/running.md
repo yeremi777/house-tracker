@@ -47,7 +47,7 @@ A Source without its keys is off, and the run log says why.
    make run
    ```
 2. Read the log until `connected to whatsapp` shows. Nothing is fetched yet: a Curation runs only when you ask for it.
-3. Curate when you want new Listings. On Telegram, `/curation` shows each Source switch, `/curation facebook on` turns one on, and `/curate` runs a Curation of the Sources that are on. A `Curation done` message follows with one line per Source, such as `• facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 4 older than 72h`.
+3. Curate when you want new Listings. On the dashboard's **Curation** page, turn Sources on and press **Curate now**. On Telegram, `/curation` shows each Source switch, `/curation facebook on` turns one on, and `/curate` runs a Curation of the Sources that are on. A `Curation done` message follows with one line per Source, such as `• facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 4 older than 72h`.
 4. Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN.
    - **Inbox**: tick the numbers to message and press **Queue selected**. For the Link-only Listings under No WhatsApp number, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.

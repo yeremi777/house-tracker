@@ -42,6 +42,10 @@ h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600
 .price { font-variant-numeric: tabular-nums; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .tag.waiting { border-color: var(--warn); color: var(--warn); }
+.tag.on { border-color: var(--accent); color: var(--accent); }
+.source { align-items: center; }
+.source .name { font-weight: 600; text-transform: capitalize; }
+ul.runs { margin: 8px 0 0; padding-left: 18px; }
 .error { color: var(--warn); }
 form.inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 label { display: block; margin: 12px 0 4px; font-weight: 600; }
@@ -71,6 +75,7 @@ a { color: var(--accent); }
     <a href="/" {{if eq . "inbox"}}aria-current="page"{{end}}>Inbox</a>
     <a href="/checked" {{if eq . "checked"}}aria-current="page"{{end}}>Checked</a>
     <a href="/conversations" {{if eq . "conversations"}}aria-current="page"{{end}}>Conversations</a>
+    <a href="/curation" {{if eq . "curation"}}aria-current="page"{{end}}>Curation</a>
     <a href="/listings/new" {{if eq . "new"}}aria-current="page"{{end}}>Add listing</a>
   </nav>
 </header>
@@ -162,6 +167,45 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
     {{if or .Checked.Skipped .Checked.Done}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button><p class="muted">Removes the selected numbers and posts for good. This can't be undone, and they never come back to the Inbox.</p></div>{{end}}
   </form>
 </main>
+</body>
+</html>{{end}}
+
+{{define "curation"}}{{template "head" "Curation"}}
+<body>
+{{template "nav" "curation"}}
+<main>
+  <h1>Curation</h1>
+  <p class="muted">Nothing is fetched until you press Curate now. Only the Sources that are on take part, and Telegram gets a summary when the Curation ends.</p>
+  {{range .Errors}}<p class="error">{{.}}</p>{{end}}
+  <section id="sources"><h2>Sources</h2>
+  {{range .Sources}}
+  <div class="card row source">
+    <div class="grow">
+      <span class="name">{{.Name}}</span>
+      {{if .Unavailable}}<div class="muted">Unavailable: {{.Unavailable}}</div>{{end}}
+    </div>
+    {{if .Unavailable}}<span class="tag">unavailable</span>
+    {{else}}<span class="tag{{if .On}} on{{end}}">{{if .On}}on{{else}}off{{end}}</span>
+    <form method="post" action="/curation/switch"><input type="hidden" name="source" value="{{.Name}}"><input type="hidden" name="on" value="{{if .On}}false{{else}}true{{end}}"><button type="submit" class="secondary">{{if .On}}Turn off{{else}}Turn on{{end}}</button></form>
+    {{end}}
+  </div>
+  {{end}}
+  </section>
+  <form method="post" action="/curation/run" class="actions"><button type="submit">Curate now</button><p class="muted">Only a Curation spends Apify credit and classifier quota.</p></form>
+  <section id="status"><h2>Last curation</h2>
+  {{if not .HasLast}}<p class="muted">No curation since the tracker started.</p>
+  {{else}}
+    <div class="card">
+      {{if .Last.Running}}<strong>Running since {{clock .Last.Started}}</strong> <span class="muted">for {{range $i, $s := .Last.Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
+      {{else}}<strong>Done</strong> <span class="muted">started {{clock .Last.Started}}</span>{{end}}
+      {{if .Last.Runs}}<ul class="runs">{{range .Last.Runs}}
+        <li>{{.Source}}: {{.Fetched}} fetched, {{.New}} new, {{.Listings}} listings, {{.LinkOnly}} link-only, {{.Old}} too old{{if .ClassifyError}}; classifier failed, {{.Unclassified}} posts wait unclassified{{end}}{{if .Stopped}}; <span class="error">stopped early: {{.Stopped}}</span>{{end}}</li>
+      {{end}}</ul>{{end}}
+    </div>
+  {{end}}
+  </section>
+</main>
+{{template "live-swap"}}
 </body>
 </html>{{end}}
 

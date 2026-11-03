@@ -32,6 +32,25 @@ func (c *clock) Sleep(ctx context.Context, d time.Duration) error {
 
 func setup(t *testing.T) (*tracker.Tracker, *httptest.Server) {
 	t.Helper()
+	tr, srv, _, _ := setupCurated(t)
+	return tr, srv
+}
+
+// told hands each notification to the test as it is sent.
+type told chan string
+
+func (c told) Notify(_ context.Context, text string) error {
+	c <- text
+	return nil
+}
+
+type facebookItem struct{ oneItem }
+
+func (*facebookItem) Name() string { return "facebook" }
+
+// setupCurated serves a dashboard whose curator offers facebook from one listing post, and maps without its key.
+func setupCurated(t *testing.T) (*tracker.Tracker, *httptest.Server, *tracker.Curator, told) {
+	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "t.db")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
@@ -41,13 +60,23 @@ func setup(t *testing.T) (*tracker.Tracker, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := dashboard.New(tr, 1_300_000)
+	p, _ := tracker.ParsePhone("081299998888")
+	fb := &facebookItem{oneItem{item: tracker.SourceItem{ID: "fb1", Listing: &tracker.Listing{Phone: p, HouseType: tracker.Kost, Price: 1_000_000}}}}
+	tell := make(told, 4)
+	cur, err := tracker.NewCurator(context.Background(), tr, []tracker.CuratorSource{
+		{Name: "facebook", Source: fb},
+		{Name: "maps", Unavailable: "GOOGLE_PLACES_API_KEY is not set"},
+	}, map[string]int{"facebook": 5}, 72*time.Hour, nil, tell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := dashboard.New(tr, 1_300_000, cur)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return tr, srv
+	return tr, srv, cur, tell
 }
 
 var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -423,9 +452,11 @@ func TestAnotherSiteCannotPostToTheDashboard(t *testing.T) {
 
 func TestEveryPageLinksEverySectionAndMarksItsOwn(t *testing.T) {
 	_, srv := setup(t)
-	for path, current := range map[string]string{"/": "/", "/checked": "/checked", "/conversations": "/conversations", "/listings/new": "/listings/new"} {
+	pages := []string{"/", "/checked", "/conversations", "/curation", "/listings/new"}
+	for _, path := range pages {
+		current := path
 		page := get(t, srv, path)
-		for _, href := range []string{"/", "/checked", "/conversations", "/listings/new"} {
+		for _, href := range pages {
 			link := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(href) + `"[^>]*>`).FindString(page)
 			if link == "" {
 				t.Errorf("%s has no link to %s", path, href)
@@ -451,4 +482,81 @@ func TestWhereNamesWhoCanOpenAnAddress(t *testing.T) {
 			t.Errorf("Where(%s) = %q, want %q", addr, got, want)
 		}
 	}
+}
+
+func postBody(t *testing.T, srv *httptest.Server, path string, form url.Values) (int, string) {
+	t.Helper()
+	resp, err := noRedirect.PostForm(srv.URL+path, form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, html.UnescapeString(string(body))
+}
+
+func TestCurationPageSwitchesSourcesAndCuratesNow(t *testing.T) {
+	_, srv, _, tell := setupCurated(t)
+	page := get(t, srv, "/curation")
+	if !strings.Contains(section(page, "sources"), "facebook") || !strings.Contains(page, "GOOGLE_PLACES_API_KEY is not set") || !strings.Contains(page, "No curation since the tracker started") {
+		t.Fatalf("curation page misses the sources or the status:\n%s", page)
+	}
+
+	if status, body := postBody(t, srv, "/curation/run", nil); status != http.StatusBadRequest || !strings.Contains(body, "Every source is off") {
+		t.Errorf("Curate now with every source off = %d, want 400 saying every source is off", status)
+	}
+	if status, body := postBody(t, srv, "/curation/switch", url.Values{"source": {"maps"}, "on": {"true"}}); status != http.StatusBadRequest || !strings.Contains(body, "GOOGLE_PLACES_API_KEY") {
+		t.Errorf("switching maps on = %d, want 400 naming the key", status)
+	}
+	if resp := post(t, srv, "/curation/switch", url.Values{"source": {"facebook"}, "on": {"true"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /curation/switch = %d, want 303", resp.StatusCode)
+	}
+	if !strings.Contains(section(get(t, srv, "/curation"), "sources"), `name="on" value="false"`) {
+		t.Error("facebook does not offer to switch off after switching on")
+	}
+
+	if resp := post(t, srv, "/curation/run", nil); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /curation/run = %d, want 303", resp.StatusCode)
+	}
+	select {
+	case <-tell:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no curation summary within 5s")
+	}
+	if status := section(get(t, srv, "/curation"), "status"); !strings.Contains(status, "facebook: 1 fetched, 1 new, 1 listings") {
+		t.Errorf("status misses the facebook run:\n%s", status)
+	}
+	if !strings.Contains(section(get(t, srv, "/"), "in-budget"), "+6281299998888") {
+		t.Error("the curated listing is not in the inbox")
+	}
+}
+
+func TestASwitchFromTelegramReachesTheCurationPageLive(t *testing.T) {
+	_, srv, cur, _ := setupCurated(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := bufio.NewScanner(resp.Body)
+	lines.Scan()
+
+	if err := cur.Switch(context.Background(), "facebook", true); err != nil {
+		t.Fatal(err)
+	}
+	for lines.Scan() {
+		if lines.Text() == "event: change" {
+			if !strings.Contains(getRaw(t, srv, "/curation"), `name="on" value="false"`) {
+				t.Error("the curation page does not show facebook on")
+			}
+			if !strings.Contains(getRaw(t, srv, "/curation"), `new EventSource("/events")`) {
+				t.Error("the curation page does not listen for changes")
+			}
+			return
+		}
+	}
+	t.Fatalf("no change event after the switch: %v", lines.Err())
 }
