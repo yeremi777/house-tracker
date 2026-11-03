@@ -80,7 +80,7 @@ type pendingPost struct {
 }
 
 // Curate takes up to limit unseen Source items from src, fetching at most five times limit,
-// and reads posts with phone numbers through classifier in batches of at most ten.
+// and reads every post with text through classifier in batches of at most ten.
 func (t *Tracker) Curate(ctx context.Context, src Source, limit int, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {

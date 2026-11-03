@@ -39,7 +39,7 @@
     "posts_per_keyword": 10
   },
   "maps": {
-    "areas": ["Tebet", "Menteng Dalam", "Asem Baris", "Kalibata"],
+    "areas": ["Tebet", "Menteng Dalam", "Asem Baris", "Kalibata", "Pancoran"],
     "house_types": ["kost"]
   },
   "llm": {
