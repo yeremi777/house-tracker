@@ -139,6 +139,33 @@ func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
 	}
 }
 
+func TestInboxLeavesOutWhatWasChecked(t *testing.T) {
+	tr, _, c := setup(t)
+	ctx := context.Background()
+	src := item{items: []tracker.SourceItem{
+		{ID: "a", Post: &tracker.Post{Text: "cheap kost WA 0812 1111 2222", URL: "https://facebook.com/a"}},
+		{ID: "c", Post: &tracker.Post{Text: "dmonly kosan kuningan dm ya", URL: "https://threads.com/t/c"}},
+	}}
+	cls := offers{"cheap": {Kind: tracker.KindOffer, Price: 1_200_000}, "dmonly": {Kind: tracker.KindOffer, Price: 1_100_000}}
+	if _, err := tr.Curate(ctx, src, 10, 72*time.Hour, cls); err != nil {
+		t.Fatal(err)
+	}
+	in, err := tr.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Skip(ctx, in.InBudget[0].Phone); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.MarkDone(ctx, in.LinkOnly[0].ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := answer(t, c, "/inbox"); !strings.Contains(got, "Inbox at Rp 1.300.000: 0 in budget, 0 price unknown, 0 without WhatsApp") {
+		t.Errorf("/inbox = %q, want every section empty after skip and done", got)
+	}
+}
+
 func TestDashboardAndHelp(t *testing.T) {
 	_, _, c := setup(t)
 	if got := answer(t, c, "/dashboard"); !strings.Contains(got, "http://127.0.0.1:8080") || !strings.Contains(got, "laptop") {
