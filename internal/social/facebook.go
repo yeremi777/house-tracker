@@ -70,7 +70,7 @@ func (f *Facebook) Page(ctx context.Context, cursor string, _ time.Time) ([]trac
 			log.Printf("facebook group %s: skipped an item: %s", group, cmp.Or(p.Error, "no post id"))
 			continue
 		}
-		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL}})
+		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL, PostedAt: postedAt(p)}})
 	}
 	next := ""
 	if index+1 < len(f.groups) {
@@ -79,7 +79,7 @@ func (f *Facebook) Page(ctx context.Context, cursor string, _ time.Time) ([]trac
 	return items, next, nil
 }
 
-// postedAt reads the post time; an unreadable time sorts last.
+// postedAt reads the post time; an unreadable time is zero and sorts last.
 func postedAt(p groupPost) time.Time {
 	t, _ := time.Parse(time.RFC3339, p.Time)
 	return t

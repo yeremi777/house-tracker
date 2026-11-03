@@ -46,7 +46,7 @@ A Source without its keys is off, and the run log says why.
    ```sh
    make run
    ```
-2. Read the log. Each Source logs one line, such as `curation facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified, 3 duplicates`. Then `connected to whatsapp` shows.
+2. Read the log. Each Source logs one line, such as `curation facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified, 3 duplicates, 4 older than 72h0m0s`. Then `connected to whatsapp` shows.
 3. Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN.
    - **Inbox**: tick the numbers to message and press **Queue selected**. For the Link-only Listings under No WhatsApp number, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.

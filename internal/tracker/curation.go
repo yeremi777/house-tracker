@@ -100,6 +100,7 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time
 		return err
 	}
 	ceiling := 5 * limit
+	oldest := t.clock.Now().Add(-maxAge)
 	cursor := ""
 	for report.New < limit && report.Fetched < ceiling {
 		items, next, err := src.Page(ctx, cursor, time.Time{})
@@ -119,6 +120,10 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time
 				return report, errors.Join(err, flush())
 			}
 			if seen || slices.ContainsFunc(batch, func(p pendingPost) bool { return p.id == item.ID || slices.Contains(p.copies, item.ID) }) {
+				continue
+			}
+			if item.Post != nil && !item.Post.PostedAt.IsZero() && item.Post.PostedAt.Before(oldest) {
+				report.Old++
 				continue
 			}
 			if item.Post != nil && strings.TrimSpace(item.Post.Text) != "" {

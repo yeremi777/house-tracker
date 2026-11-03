@@ -301,8 +301,8 @@ func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, 
 			continue
 		}
 		report, err := tr.Curate(ctx, src, limit, maxAge, classifier)
-		log.Printf("curation %s: %d fetched, %d new, %d listings, %d link-only, %d unclassified, %d duplicates",
-			report.Source, report.Fetched, report.New, report.Listings, report.LinkOnly, report.Unclassified, report.Duplicates)
+		log.Printf("curation %s: %d fetched, %d new, %d listings, %d link-only, %d unclassified, %d duplicates, %d older than %s",
+			report.Source, report.Fetched, report.New, report.Listings, report.LinkOnly, report.Unclassified, report.Duplicates, report.Old, maxAge)
 		if report.ClassifyError != nil {
 			log.Printf("curation %s: classifier failed, so its posts are unclassified in the inbox: %v", src.Name(), report.ClassifyError)
 		}

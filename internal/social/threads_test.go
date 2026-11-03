@@ -39,7 +39,7 @@ func TestThreadsPageSearchesOneKeywordNewestFirst(t *testing.T) {
 	if len(items) != 2 || items[0].ID != "402" || items[1].ID != "401" || next != "" {
 		t.Fatalf("items = %+v, next = %q; want 402 then 401 and no next page", items, next)
 	}
-	if p := items[0].Post; p == nil || p.Text != "masih ada 1 kamar kost lenteng agung" || p.URL != "https://threads.com/t/newer" {
+	if p := items[0].Post; p == nil || p.Text != "masih ada 1 kamar kost lenteng agung" || p.URL != "https://threads.com/t/newer" || !p.PostedAt.Equal(time.Unix(1793680269, 0)) {
 		t.Errorf("first item = %+v", items[0])
 	}
 	if th.Name() != "threads" {

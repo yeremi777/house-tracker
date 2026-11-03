@@ -69,6 +69,9 @@ func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 	if p == nil || p.Text != "kost setiabudi 1,2jt" || p.URL != "https://www.facebook.com/groups/1/posts/new" || items[0].Listing != nil {
 		t.Errorf("first item = %+v", items[0])
 	}
+	if want := time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC); p == nil || !p.PostedAt.Equal(want) {
+		t.Errorf("first item posted at %v, want %v", p.PostedAt, want)
+	}
 }
 
 func TestPageRunsOneGroupPerPage(t *testing.T) {

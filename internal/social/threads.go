@@ -50,6 +50,14 @@ type threadsPost struct {
 // unixTime reads epoch seconds from a JSON string or number; anything else reads as zero.
 type unixTime int64
 
+// time is the post time, or the zero time when the actor gave none.
+func (u unixTime) time() time.Time {
+	if u == 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(u), 0)
+}
+
 func (u *unixTime) UnmarshalJSON(b []byte) error {
 	seconds, err := strconv.ParseInt(strings.Trim(string(b), `"`), 10, 64)
 	if err == nil {
@@ -83,7 +91,7 @@ func (t *Threads) Page(ctx context.Context, cursor string, _ time.Time) ([]track
 			log.Printf("threads search %q: skipped an item without a post id", keyword)
 			continue
 		}
-		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL}})
+		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL, PostedAt: p.CreatedAt.time()}})
 	}
 	next := ""
 	if index+1 < len(t.keywords) {

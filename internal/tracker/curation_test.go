@@ -154,3 +154,38 @@ func TestCurateRefusesANonPositiveLimit(t *testing.T) {
 		t.Error("Curate with limit 0 succeeded, want error")
 	}
 }
+
+func TestCurationLeavesPostsOlderThanMaxAgeUnreadAndUnseen(t *testing.T) {
+	h := newHarness(t, at(10, 9, 0), testPolicy())
+	var read []string
+	c := &fakeClassifier{reply: func(p tracker.PostToClassify) tracker.Classification {
+		read = append(read, p.Text)
+		return tracker.Classification{Kind: tracker.KindOffer}
+	}}
+	dated := func(id, text string, postedAt time.Time) tracker.SourceItem {
+		item := textItem(id, text)
+		item.Post.PostedAt = postedAt
+		return item
+	}
+	src := &fakeSource{name: "fb", pageSize: 10, items: []tracker.SourceItem{
+		dated("fresh", "fresh kost wa 081111111111", h.clock.now.Add(-time.Hour)),
+		textItem("undated", "undated kost wa 082222222222"),
+		dated("old", "old kost wa 083333333333", h.clock.now.Add(-73*time.Hour)),
+	}}
+
+	report, err := h.tracker.Curate(context.Background(), src, 10, maxAge, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(read, []string{"fresh kost wa 081111111111", "undated kost wa 082222222222"}) || report.Old != 1 || report.New != 2 {
+		t.Errorf("read %q with report %+v; want the fresh and undated posts read and 1 old", read, report)
+	}
+
+	read = nil
+	if _, err := h.tracker.Curate(context.Background(), src, 10, 30*24*time.Hour, c); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(read, []string{"old kost wa 083333333333"}) {
+		t.Errorf("with a longer max age, read %q; want the old post, which was never marked seen", read)
+	}
+}
