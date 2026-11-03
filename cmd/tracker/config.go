@@ -57,7 +57,7 @@ type config struct {
 }
 
 // sourceNames are the Source names a limit can name.
-var sourceNames = []string{"fb", "threads", "maps"}
+var sourceNames = []string{"facebook", "threads", "maps"}
 
 // parseLimits applies a --limit value such as "maps=20" over the configured limits.
 func parseLimits(flagValue string, configured map[string]int) (map[string]int, error) {

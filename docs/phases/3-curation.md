@@ -21,5 +21,5 @@ Each run reads the newest posts from every Source and reads each post only once.
 `curation.limits` in `config.json` sets the new posts per run for each Source. `LIMIT` overrides it for one run:
 
 ```sh
-make run LIMIT=fb=10,threads=10
+make run LIMIT=facebook=10,threads=10
 ```

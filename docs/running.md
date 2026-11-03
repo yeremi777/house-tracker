@@ -19,7 +19,7 @@
    ```sh
    make run
    ```
-2. Read the log. Each Source logs one line, such as `curation fb: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified`. Then `connected to whatsapp` shows.
+2. Read the log. Each Source logs one line, such as `curation facebook: 30 fetched, 8 new, 2 listings, 1 link-only, 0 unclassified`. Then `connected to whatsapp` shows.
 3. Open `http://127.0.0.1:8080`.
    - **Inbox**: tick the numbers to message and press **Queue selected**. For the No WhatsApp number section, open the post link, follow up yourself, and press **Done**.
    - **Conversations**: replies and the post link of each Contact.
@@ -29,14 +29,14 @@
 A run every two days stays inside the free Apify credit. For a cheaper run, read fewer posts:
 
 ```sh
-make run LIMIT=fb=10,threads=10
+make run LIMIT=facebook=10,threads=10
 ```
 
 ## When something goes wrong
 
 | Log line or alert | Meaning | Fix |
 |---|---|---|
-| `telegram bot token is required` or `fb source off: SCRAPER_TOKEN is not set` | A key is missing in `.env` | Fill it in, then `make run` again |
+| `telegram bot token is required` or `facebook source off: SCRAPER_TOKEN is not set` | A key is missing in `.env` | Fill it in, then `make run` again |
 | `not linked; run tracker pair <your number> first` | WhatsApp is not linked | Run `make pair NUMBER=08xxxxxxxxxx` |
 | `whatsapp session logged out`, and a Telegram alert | The device was removed on your phone | Run `make pair NUMBER=08xxxxxxxxxx` again |
 | `already linked; to pair again, ...` | An old link is still stored | Log the device out on your phone, run `make run` once, then pair |

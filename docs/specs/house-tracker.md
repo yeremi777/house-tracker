@@ -47,7 +47,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-18: The conversation view updates over Server-Sent Events when a message arrives, without a page reload.
 
 ### Curation
-- AC-19: `tracker run` starts a Curation over every enabled Source before connecting the Queue, taking up to the per-Source limit given by `--limit` (for example `fb=30,threads=30,maps=20`).
+- AC-19: `tracker run` starts a Curation over every enabled Source before connecting the Queue, taking up to the per-Source limit given by `--limit` (for example `facebook=30,threads=30,maps=20`).
 - AC-20: Every fetched Source item is stored once by `(source, external_id)` with its outcome (`listing`, `seeker`, `other`, `no_phone`, `unclassified`); a seen Source item is skipped on every later Curation.
 - AC-21: A Curation takes unseen Source items newest first and keeps fetching older ones until it reaches the per-Source limit of unseen items or the depth ceiling (default 5 × limit fetched), whichever comes first.
 - AC-23: One phone number found on several Sources is one Contact with several Listings.

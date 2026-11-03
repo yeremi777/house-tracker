@@ -91,14 +91,17 @@ func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Curation.Limits["fb"] != 30 || cfg.Facebook.PostsPerGroup != 10 || len(cfg.Facebook.Groups) != 3 {
-		t.Errorf("facebook = %+v with limit %d, want 3 groups at 10 posts each and a limit of 30", cfg.Facebook, cfg.Curation.Limits["fb"])
+	if cfg.Curation.Limits["facebook"] != 30 || cfg.Facebook.PostsPerGroup != 10 || len(cfg.Facebook.Groups) != 3 {
+		t.Errorf("facebook = %+v with limit %d, want 3 groups at 10 posts each and a limit of 30", cfg.Facebook, cfg.Curation.Limits["facebook"])
 	}
 	if cfg.LLM.BaseURL != "https://openrouter.ai/api/v1" || !strings.HasSuffix(cfg.LLM.Model, ":free") {
 		t.Errorf("llm = %+v, want openrouter with a free model", cfg.LLM)
 	}
-	if got, err := parseLimits("fb=10,maps=3", cfg.Curation.Limits); err != nil || got["fb"] != 10 || got["maps"] != 3 {
-		t.Errorf("parseLimits(fb=10,maps=3) = %v, %v", got, err)
+	if got, err := parseLimits("facebook=10,maps=3", cfg.Curation.Limits); err != nil || got["facebook"] != 10 || got["maps"] != 3 {
+		t.Errorf("parseLimits(facebook=10,maps=3) = %v, %v", got, err)
+	}
+	if _, err := parseLimits("fb=10", cfg.Curation.Limits); err == nil {
+		t.Error("parseLimits(fb=10) succeeded, want the source named facebook")
 	}
 }
 
