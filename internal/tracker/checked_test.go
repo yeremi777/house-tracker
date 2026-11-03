@@ -17,7 +17,7 @@ func TestSkipKeepsANumberOutOfTheInboxEvenWhenItPostsAgain(t *testing.T) {
 	if err := h.tracker.Skip(context.Background(), skipped); err != nil {
 		t.Fatal(err)
 	}
-	h.list(t, "081111111111", tracker.Kontrakan, 0)
+	h.curateWith(t, []tracker.SourceItem{textItem("again", "kontrakan wa 081111111111")}, &fakeClassifier{reply: offer})
 
 	inBudget, unknown := h.inbox(t, 1_300_000)
 	if len(inBudget) != 0 || !slices.Equal(unknown, []string{kept.String()}) {
@@ -159,12 +159,11 @@ func TestDeleteCheckedRemovesOnlyCheckedListingsForGood(t *testing.T) {
 	if err := h.tracker.DeleteChecked(ctx, []tracker.Phone{skipped}, []int64{done}); err != nil {
 		t.Fatal(err)
 	}
-	h.curateWith(t, items, offer)
-	h.list(t, "081111111111", tracker.Kost, 0)
+	h.curateWith(t, append(items, textItem("repost", "kost lagi wa 081111111111")), offer)
 
 	checked, err := h.tracker.Checked(ctx)
-	if err != nil || len(checked.Done) != 0 || len(checked.Skipped) != 1 || len(checked.Skipped[0].Listings) != 1 || checked.Skipped[0].Listings[0].Source != "manual" {
-		t.Errorf("checked after delete = %+v, %v; want only the new manual listing of the still skipped number", checked, err)
+	if err != nil || len(checked.Done) != 0 || len(checked.Skipped) != 1 || len(checked.Skipped[0].Listings) != 1 || checked.Skipped[0].Listings[0].URL != "https://facebook.com/repost" {
+		t.Errorf("checked after delete = %+v, %v; want only the repost of the still skipped number", checked, err)
 	}
 	in, err = h.tracker.Inbox(ctx, 1_300_000)
 	if err != nil {
@@ -172,5 +171,54 @@ func TestDeleteCheckedRemovesOnlyCheckedListingsForGood(t *testing.T) {
 	}
 	if len(in.UnknownPrice) != 1 || in.UnknownPrice[0].Phone != kept || len(in.LinkOnly) != 1 || in.LinkOnly[0].ID != open {
 		t.Errorf("inbox after delete = %+v, want only %s and link-only %d", in, kept, open)
+	}
+}
+
+func TestASkippedNumberThatBecomesAContactLeavesChecked(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	p := h.list(t, "081111111111", tracker.Kost, 0)
+	if err := h.tracker.Skip(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tracker.Approve(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	if checked, err := h.tracker.Checked(ctx); err != nil || len(checked.Skipped) != 0 {
+		t.Errorf("checked = %+v, %v; want the contact left out", checked, err)
+	}
+	if err := h.tracker.DeleteChecked(ctx, []tracker.Phone{p}, nil); err == nil {
+		t.Error("deleting the listings of a contact succeeded, want error")
+	}
+	if c, err := h.tracker.Conversation(ctx, p); err != nil || len(c.Listings) != 1 {
+		t.Errorf("conversation listings = %+v, %v; want the listing kept", c.Listings, err)
+	}
+}
+
+func TestASkippedNumberIsNotReadAgainByTheClassifier(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	h.curateWith(t, []tracker.SourceItem{textItem("a", "kost wa 081111111111")}, &fakeClassifier{err: errors.New("rate limited")})
+	if err := h.tracker.Skip(ctx, phone(t, "081111111111")); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &fakeClassifier{reply: offer}
+	if report, err := h.tracker.ReadUnclassified(ctx, c); err != nil || report.Read != 0 || len(c.batches) != 0 {
+		t.Errorf("read %+v, %v with batches %v; want nothing sent for a skipped number", report, err, c.batches)
+	}
+}
+
+func TestAddingAListingByHandUndoesASkip(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := h.list(t, "081111111111", tracker.Kost, 0)
+	if err := h.tracker.Skip(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	h.list(t, "081111111111", tracker.Kontrakan, 0)
+
+	if _, unknown := h.inbox(t, 1_300_000); !slices.Equal(unknown, []string{p.String()}) {
+		t.Errorf("unknown price = %v, want %s back after adding it by hand", unknown, p)
 	}
 }

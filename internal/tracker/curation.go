@@ -480,7 +480,9 @@ func (t *Tracker) ReadUnclassified(ctx context.Context, classifier Classifier) (
 
 func (t *Tracker) unclassified(ctx context.Context) ([]unreadListing, error) {
 	rows, err := t.db.QueryContext(ctx,
-		`SELECT id, source, external_id, url, note FROM listing WHERE done_at IS NULL AND note LIKE ? ORDER BY id`,
+		`SELECT id, source, external_id, url, note FROM listing
+		WHERE done_at IS NULL AND note LIKE ? AND (phone IS NULL OR phone NOT IN (SELECT phone FROM skipped_number))
+		ORDER BY id`,
 		unclassifiedMark+"%")
 	if err != nil {
 		return nil, fmt.Errorf("read unclassified listings: %w", err)

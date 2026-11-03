@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Checked is what the operator has handled: the Skipped numbers and the done Link-only Listings.
+// Checked is what the operator has handled: the Skipped numbers that are not Contacts and the done Link-only Listings.
 type Checked struct {
 	Skipped []InboxEntry
 	Done    []Listing
@@ -71,7 +71,7 @@ func (t *Tracker) Checked(ctx context.Context) (Checked, error) {
 	skipped, err := t.listings(ctx, `
 		SELECT `+listingColumns+`
 		FROM listing
-		WHERE phone IN (SELECT phone FROM skipped_number)
+		WHERE phone IN (SELECT phone FROM skipped_number) AND phone NOT IN (SELECT phone FROM contact)
 		ORDER BY (SELECT skipped_at FROM skipped_number s WHERE s.phone = listing.phone) DESC, phone, discovered_at DESC, id`)
 	if err != nil {
 		return Checked{}, fmt.Errorf("read skipped numbers: %w", err)
@@ -118,7 +118,9 @@ func (t *Tracker) DeleteChecked(ctx context.Context, phones []Phone, listingIDs 
 	defer tx.Rollback()
 	for _, p := range phones {
 		var skipped bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM skipped_number WHERE phone = ?)`, p.e164).Scan(&skipped); err != nil {
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM skipped_number WHERE phone = ?1) AND NOT EXISTS (SELECT 1 FROM contact WHERE phone = ?1)`,
+			p.e164).Scan(&skipped); err != nil {
 			return fmt.Errorf("look up the skip of %s: %w", p, err)
 		}
 		if !skipped {

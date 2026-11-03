@@ -66,7 +66,8 @@ type ContactSummary struct {
 	WaitingOnYou bool
 }
 
-// AddListing records a Listing; a number you already chat with becomes a Contact reached by you at once, any other waits in the Inbox.
+// AddListing records a Listing added by hand; a number you already chat with becomes a Contact reached by you at once,
+// any other waits in the Inbox, a Skipped number included.
 func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -75,6 +76,9 @@ func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
 	defer tx.Rollback()
 	if err := insertListing(ctx, tx, l, "", t.clock.Now()); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM skipped_number WHERE phone = ?`, l.Phone.e164); err != nil {
+		return fmt.Errorf("undo the skip of %s: %w", l.Phone, err)
 	}
 	var chatted bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM known_chat WHERE phone = ?)`, l.Phone.e164).Scan(&chatted); err != nil {
