@@ -110,16 +110,18 @@ func (r *Runner) SendNext(ctx context.Context) (time.Time, error) {
 	if err := t.setStatus(ctx, phone, "queued", "sending"); err != nil {
 		return time.Time{}, err
 	}
+	// The Contact goes back to the Queue even when ctx is cancelled, so a stop never strands it in sending.
+	requeue := func() error { return t.setStatus(context.WithoutCancel(ctx), phone, "sending", "queued") }
 	skip, err := r.skipReason(ctx, phone)
 	if err != nil {
-		return time.Time{}, errors.Join(err, t.setStatus(ctx, phone, "sending", "queued"))
+		return time.Time{}, errors.Join(err, requeue())
 	}
 	if skip != "" {
 		return now, t.setStatus(ctx, phone, "sending", skip)
 	}
 	sent, err := r.typeAndSend(ctx, phone, houseType)
 	if err != nil {
-		return time.Time{}, errors.Join(err, t.setStatus(ctx, phone, "sending", "queued"))
+		return time.Time{}, errors.Join(err, requeue())
 	}
 	if err := t.recordOpener(ctx, sent); err != nil {
 		return time.Time{}, err

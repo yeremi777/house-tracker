@@ -206,3 +206,50 @@ func TestSendNextStopsAtTheDailyCapUntilTomorrowsWindow(t *testing.T) {
 		t.Errorf("next morning sent %d, want 3", len(h.whatsapp.sent))
 	}
 }
+
+// stopDuringTyping is a clock whose first Sleep, the typing pause, cancels the run, as Ctrl+C would.
+type stopDuringTyping struct {
+	fakeClock
+	cancel context.CancelFunc
+}
+
+func (c *stopDuringTyping) Sleep(ctx context.Context, d time.Duration) error {
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+		return context.Canceled
+	}
+	return c.fakeClock.Sleep(ctx, d)
+}
+
+func TestStoppingDuringTypingKeepsTheContactQueued(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	clock := &stopDuringTyping{fakeClock: fakeClock{now: at(3, 9, 0)}, cancel: cancel}
+	tr, err := tracker.Open(context.Background(), openDB(t), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wa := newFakeWhatsApp(&clock.fakeClock)
+	r, err := tracker.NewRunner(tr, wa, &fakeNotifier{}, testPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := phone(t, "081234567890")
+	if err := tr.AddListing(context.Background(), tracker.Listing{Phone: p, Source: "manual", HouseType: tracker.Kost}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Approve(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.SendNext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SendNext during the stop = %v, want context.Canceled", err)
+	}
+	if _, err := r.SendNext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{p.String() + ": halo selamat pagi, saya mau bertanya soal kost?"}; !slices.Equal(wa.sent, want) {
+		t.Errorf("after restarting sent %q, want the Opener the stop interrupted", wa.sent)
+	}
+}
