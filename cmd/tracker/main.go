@@ -15,7 +15,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"house-tracker/internal/apify"
 	"house-tracker/internal/dashboard"
+	"house-tracker/internal/llm"
 	"house-tracker/internal/places"
 	"house-tracker/internal/telegram"
 	"house-tracker/internal/tracker"
@@ -25,9 +27,10 @@ import (
 const usage = `usage:
   tracker [-config config.json] pair <your number>            link your WhatsApp as a device
   tracker [-config config.json] send <number> <kost|kontrakan> queue an Opener
-  tracker [-config config.json] run [--limit maps=20]          curate listings, send queued Openers, watch replies
+  tracker [-config config.json] run [--limit fb=30,maps=20]    curate listings, send queued Openers, watch replies
 
-run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
+run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, GOOGLE_PLACES_API_KEY for the maps source,
+and APIFY_TOKEN with LLM_API_KEY for the fb source, from the environment.`
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to the settings file")
@@ -121,7 +124,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	if err != nil {
 		return err
 	}
-	sources, err := curationSources(cfg)
+	sources, classifier, err := curationSources(cfg)
 	if err != nil {
 		return err
 	}
@@ -146,7 +149,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	}()
 	defer site.Close()
 	log.Printf("dashboard at http://%s", listener.Addr())
-	curate(ctx, tr, sources, limits, nil)
+	curate(ctx, tr, sources, limits, classifier)
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
 		return err
@@ -170,13 +173,31 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	return err
 }
 
-// curationSources builds the enabled Sources; a Source without its credentials is off and says so.
-func curationSources(cfg config) ([]tracker.Source, error) {
+// curationSources builds the enabled Sources and the post classifier; a Source without its settings is off and says so.
+func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 	var sources []tracker.Source
+	mapsSrc, err := mapsSource(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	if mapsSrc != nil {
+		sources = append(sources, mapsSrc)
+	}
+	fb, classifier, err := facebookSource(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fb != nil {
+		sources = append(sources, fb)
+	}
+	return sources, classifier, nil
+}
+
+func mapsSource(cfg config) (*places.Source, error) {
 	key := os.Getenv("GOOGLE_PLACES_API_KEY")
 	if key == "" {
 		log.Print("maps source off: GOOGLE_PLACES_API_KEY is not set")
-		return sources, nil
+		return nil, nil
 	}
 	var queries []places.Query
 	for _, raw := range cfg.Curation.HouseTypes {
@@ -188,11 +209,44 @@ func curationSources(cfg config) ([]tracker.Source, error) {
 			queries = append(queries, places.Query{HouseType: houseType, Area: area})
 		}
 	}
-	mapsSource, err := places.New("https://places.googleapis.com", key, queries)
+	src, err := places.New("https://places.googleapis.com", key, queries)
 	if err != nil {
 		return nil, fmt.Errorf("maps source: %w", err)
 	}
-	return append(sources, mapsSource), nil
+	return src, nil
+}
+
+// facebookSource needs groups, an Apify token, and an LLM key, since unread posts would only fill the Inbox unclassified.
+func facebookSource(cfg config) (*apify.Facebook, tracker.Classifier, error) {
+	token, llmKey := os.Getenv("APIFY_TOKEN"), os.Getenv("LLM_API_KEY")
+	switch {
+	case len(cfg.Facebook.Groups) == 0:
+		log.Print("fb source off: no facebook.groups in the config")
+		return nil, nil, nil
+	case token == "":
+		log.Print("fb source off: APIFY_TOKEN is not set")
+		return nil, nil, nil
+	case llmKey == "":
+		log.Print("fb source off: LLM_API_KEY is not set")
+		return nil, nil, nil
+	}
+	groups := make([]apify.Group, len(cfg.Facebook.Groups))
+	for i, g := range cfg.Facebook.Groups {
+		houseType, err := tracker.ParseHouseType(g.HouseType)
+		if err != nil {
+			return nil, nil, fmt.Errorf("facebook group %s: %w", g.URL, err)
+		}
+		groups[i] = apify.Group{URL: g.URL, HouseType: houseType}
+	}
+	fb, err := apify.NewFacebook("https://api.apify.com", token, groups, cfg.Facebook.PostsPerGroup)
+	if err != nil {
+		return nil, nil, fmt.Errorf("fb source: %w", err)
+	}
+	classifier, err := llm.New(cfg.LLM.BaseURL, llmKey, cfg.LLM.Model)
+	if err != nil {
+		return nil, nil, fmt.Errorf("llm: %w", err)
+	}
+	return fb, classifier, nil
 }
 
 // curate runs one Curation per Source; a failing Source is logged and the others still run.
@@ -204,7 +258,10 @@ func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, 
 			continue
 		}
 		report, err := tr.Curate(ctx, src, limit, classifier)
-		log.Printf("curation %s: %d fetched, %d new, %d listings", report.Source, report.Fetched, report.New, report.Listings)
+		log.Printf("curation %s: %d fetched, %d new, %d listings, %d unclassified", report.Source, report.Fetched, report.New, report.Listings, report.Unclassified)
+		if report.ClassifyError != nil {
+			log.Printf("curation %s: classifier failed, so its posts are unclassified in the inbox: %v", src.Name(), report.ClassifyError)
+		}
 		if err != nil {
 			log.Printf("curation %s stopped early: %v", src.Name(), err)
 		}

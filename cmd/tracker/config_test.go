@@ -84,3 +84,19 @@ func TestParseLimitsOverridesTheConfigPerSource(t *testing.T) {
 		}
 	}
 }
+
+func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
+	cfg, err := loadConfig("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Curation.Limits["fb"] != 30 || cfg.Facebook.PostsPerGroup != 30 {
+		t.Errorf("facebook = %+v with limit %d, want 30 posts per group and a limit of 30", cfg.Facebook, cfg.Curation.Limits["fb"])
+	}
+	if cfg.LLM.BaseURL != "https://openrouter.ai/api/v1" || !strings.HasSuffix(cfg.LLM.Model, ":free") {
+		t.Errorf("llm = %+v, want openrouter with a free model", cfg.LLM)
+	}
+	if got, err := parseLimits("fb=10,maps=3", cfg.Curation.Limits); err != nil || got["fb"] != 10 || got["maps"] != 3 {
+		t.Errorf("parseLimits(fb=10,maps=3) = %v, %v", got, err)
+	}
+}

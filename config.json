@@ -23,7 +23,16 @@
     "areas": ["Tebet", "Setiabudi", "Mampang Prapatan", "Pancoran"],
     "house_types": ["kost"],
     "limits": {
-      "maps": 20
+      "maps": 20,
+      "fb": 30
     }
+  },
+  "facebook": {
+    "groups": [],
+    "posts_per_group": 30
+  },
+  "llm": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": "google/gemma-4-31b-it:free"
   }
 }
