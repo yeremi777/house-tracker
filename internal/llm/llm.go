@@ -1,19 +1,193 @@
 package llm
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
 
 	"house-tracker/internal/tracker"
 )
 
 // Classifier reads kost and kontrakan posts through any OpenAI-compatible chat completions endpoint.
-type Classifier struct{}
-
-func New(baseURL, apiKey, model string) (*Classifier, error) {
-	return nil, errors.New("not implemented")
+type Classifier struct {
+	endpoint string
+	apiKey   string
+	model    string
+	client   *http.Client
 }
 
+func New(baseURL, apiKey, model string) (*Classifier, error) {
+	switch {
+	case baseURL == "":
+		return nil, errors.New("llm base url is required")
+	case apiKey == "":
+		return nil, errors.New("llm api key is required")
+	case model == "":
+		return nil, errors.New("llm model is required")
+	}
+	return &Classifier{
+		endpoint: strings.TrimSuffix(baseURL, "/") + "/chat/completions",
+		apiKey:   apiKey,
+		model:    model,
+		client:   &http.Client{Timeout: 90 * time.Second},
+	}, nil
+}
+
+const instructions = `You classify Indonesian social media posts about rentals in Jakarta.
+For each post decide "kind": "offer" when someone rents out a kost or kontrakan, "seeker" when someone is looking for one, "other" for anything else.
+"house_type" is "kost" for a rented room, "kontrakan" for a rented whole house, null when unclear.
+Read the price in rupiah: "1,3jt", "1.3 juta", "1300rb", and "1.300.000" all mean 1300000; "sejutaan" means 1000000.
+A range such as "1-1,5jt" gives "price_min" 1000000 and "price_max" 1500000; a single price leaves "price_max" null; no price leaves both null.
+"price_period" is "month", "week", "day", or "year" as the post states; use "month" when a price has no period, and null when there is no price.
+"area" is the Jakarta neighbourhood the post names, null when none.
+"owner_phone" is the number to contact the owner, copied in +62 form from the post's numbers, null when none fits.
+Reply with JSON only, no prose: {"results": [{"index": 0, "kind": "...", "house_type": ..., "price_min": ..., "price_max": ..., "price_period": ..., "area": ..., "owner_phone": ...}]} with exactly one object per post.`
+
+// Classify sends the posts as one request; an answer that is not one valid object per post is an error.
 func (c *Classifier) Classify(ctx context.Context, posts []tracker.PostToClassify) ([]tracker.Classification, error) {
-	return nil, errors.New("not implemented")
+	var user strings.Builder
+	for i, p := range posts {
+		numbers := make([]string, len(p.Phones))
+		for j, ph := range p.Phones {
+			numbers[j] = ph.String()
+		}
+		fmt.Fprintf(&user, "Post %d (numbers: %s):\n%s\n\n", i, strings.Join(numbers, ", "), p.Text)
+	}
+	content, err := c.complete(ctx, user.String())
+	if err != nil {
+		return nil, err
+	}
+	return parse(content, len(posts))
+}
+
+type result struct {
+	Index       *int    `json:"index"`
+	Kind        string  `json:"kind"`
+	HouseType   *string `json:"house_type"`
+	PriceMin    *int64  `json:"price_min"`
+	PriceMax    *int64  `json:"price_max"`
+	PricePeriod *string `json:"price_period"`
+	Area        *string `json:"area"`
+	OwnerPhone  *string `json:"owner_phone"`
+}
+
+func parse(content string, posts int) ([]tracker.Classification, error) {
+	content = strings.TrimSpace(content)
+	content = strings.TrimPrefix(content, "```json")
+	content = strings.TrimPrefix(content, "```")
+	content = strings.TrimSuffix(strings.TrimSpace(content), "```")
+	var answer struct {
+		Results []result `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(content), &answer); err != nil {
+		return nil, fmt.Errorf("llm answer is not the requested json: %w", err)
+	}
+	out := make([]tracker.Classification, posts)
+	filled := make([]bool, posts)
+	for _, r := range answer.Results {
+		if r.Index == nil || *r.Index < 0 || *r.Index >= posts || filled[*r.Index] {
+			return nil, fmt.Errorf("llm answer has a missing, unknown, or repeated post index")
+		}
+		c, err := r.classification()
+		if err != nil {
+			return nil, fmt.Errorf("llm answer for post %d: %w", *r.Index, err)
+		}
+		out[*r.Index] = c
+		filled[*r.Index] = true
+	}
+	for i, ok := range filled {
+		if !ok {
+			return nil, fmt.Errorf("llm answer has no result for post %d", i)
+		}
+	}
+	return out, nil
+}
+
+func (r result) classification() (tracker.Classification, error) {
+	var c tracker.Classification
+	switch kind := tracker.Kind(r.Kind); kind {
+	case tracker.KindOffer, tracker.KindSeeker, tracker.KindOther:
+		c.Kind = kind
+	default:
+		return c, fmt.Errorf("kind %q is not offer, seeker, or other", r.Kind)
+	}
+	if r.HouseType != nil {
+		c.HouseType, _ = tracker.ParseHouseType(*r.HouseType)
+	}
+	monthly := r.PricePeriod == nil || *r.PricePeriod == "month"
+	if r.PriceMin != nil && monthly {
+		c.Price = &tracker.Price{Min: *r.PriceMin}
+		if r.PriceMax != nil {
+			c.Price.Max = *r.PriceMax
+		}
+	}
+	if r.Area != nil {
+		c.Area = strings.TrimSpace(*r.Area)
+	}
+	if r.OwnerPhone != nil {
+		c.OwnerPhone, _ = tracker.ParsePhone(*r.OwnerPhone)
+	}
+	return c, nil
+}
+
+func (c *Classifier) complete(ctx context.Context, user string) (string, error) {
+	body, err := json.Marshal(map[string]any{
+		"model":           c.model,
+		"temperature":     0,
+		"response_format": map[string]string{"type": "json_object"},
+		"messages": []map[string]string{
+			{"role": "system", "content": instructions},
+			{"role": "user", "content": user},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err
+		}
+		return "", fmt.Errorf("llm: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", fmt.Errorf("llm: %w", err)
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	decodeErr := json.Unmarshal(payload, &out)
+	if resp.StatusCode != http.StatusOK || out.Error != nil {
+		message := string(payload)
+		if decodeErr == nil && out.Error != nil {
+			message = out.Error.Message
+		}
+		return "", fmt.Errorf("llm: %d %s", resp.StatusCode, message)
+	}
+	if decodeErr != nil || len(out.Choices) == 0 {
+		return "", fmt.Errorf("llm: response has no answer: %s", payload)
+	}
+	return out.Choices[0].Message.Content, nil
 }
