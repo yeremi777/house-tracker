@@ -24,7 +24,7 @@
 | `LLM_API_KEY` | The classifier (any OpenAI-compatible provider). Facebook and Threads need it too. |
 | `GOOGLE_PLACES_API_KEY` | Google Maps. Leave it empty to keep Maps off. |
 
-A Source without its keys is off, and the run log says why.
+A Source without its keys shows as unavailable on the Curation page and in `/curation`, with what it lacks.
 
 `config.json` holds the rest:
 
@@ -33,8 +33,8 @@ A Source without its keys is off, and the run log says why.
 | `database` | The SQLite file |
 | `send`, `remind` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval, reminder interval and window |
 | `dashboard` | Addresses (loopback or private IPs, such as `127.0.0.1` and the VPN IP) and default Budget |
-| `curation.limits` | New posts read per run for each Source |
-| `curation.max_age` | The oldest post a run reads, such as `72h`; Facebook also fetches only posts newer than each group's last fetch |
+| `curation.limits` | New posts read per Curation for each Source |
+| `curation.max_age` | The oldest post a Curation reads, such as `72h`; Facebook also fetches only posts newer than each group's last fetch |
 | `facebook` | Public group URLs and posts per group |
 | `threads` | Search keywords and posts per keyword |
 | `maps` | Areas and house types to search |

@@ -226,3 +226,27 @@ func TestASourceThatFailsIsCountedAndNamedOnce(t *testing.T) {
 		t.Errorf("troubled = %d, want 1", last.Troubled())
 	}
 }
+
+func TestASourceSwitchedOnThatLostItsKeyIsLeftOut(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	limits := map[string]int{"maps": 20}
+	keyed, err := tracker.NewCurator(ctx, h.tracker, []tracker.CuratorSource{{Name: "maps", Source: &fakeSource{name: "maps"}}}, limits, maxAge, nil, h.notifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keyed.Switch(ctx, "maps", true); err != nil {
+		t.Fatal(err)
+	}
+
+	keyless, err := tracker.NewCurator(ctx, h.tracker, []tracker.CuratorSource{{Name: "maps", Unavailable: "GOOGLE_PLACES_API_KEY is not set"}}, limits, maxAge, nil, h.notifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if switches(t, keyless)["maps"].On {
+		t.Error("maps shows on without its key")
+	}
+	if _, err := keyless.Start(); !errors.Is(err, tracker.ErrNoSourceOn) {
+		t.Errorf("Start = %v, want ErrNoSourceOn rather than curating a source without its key", err)
+	}
+}

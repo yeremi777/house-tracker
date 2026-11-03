@@ -274,21 +274,26 @@ type curationPage struct {
 }
 
 func (d *dashboard) curation(w http.ResponseWriter, r *http.Request) {
-	d.showCuration(w, r, nil)
-}
-
-func (d *dashboard) showCuration(w http.ResponseWriter, r *http.Request, problems []string) {
 	sources, err := d.curator.Sources(r.Context())
 	if err != nil {
 		d.fail(w, err)
 		return
 	}
 	last, ok := d.curator.Last()
-	status := http.StatusOK
-	if len(problems) > 0 {
-		status = http.StatusBadRequest
+	var problems []string
+	if p := r.URL.Query().Get("problem"); p != "" {
+		problems = append(problems, p)
 	}
-	d.render(w, status, "curation", curationPage{Sources: sources, Last: last, HasLast: ok, Errors: problems})
+	d.render(w, http.StatusOK, "curation", curationPage{Sources: sources, Last: last, HasLast: ok, Errors: problems})
+}
+
+// backToCuration redirects to the Curation page, with the problem when there was one, so a reload never posts again.
+func backToCuration(w http.ResponseWriter, r *http.Request, problem string) {
+	target := "/curation"
+	if problem != "" {
+		target += "?problem=" + url.QueryEscape(problem)
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func (d *dashboard) switchSource(w http.ResponseWriter, r *http.Request) {
@@ -297,23 +302,22 @@ func (d *dashboard) switchSource(w http.ResponseWriter, r *http.Request) {
 		err = d.curator.Switch(r.Context(), r.FormValue("source"), on)
 	}
 	if err != nil {
-		d.showCuration(w, r, []string{err.Error()})
+		backToCuration(w, r, err.Error())
 		return
 	}
-	http.Redirect(w, r, "/curation", http.StatusSeeOther)
+	backToCuration(w, r, "")
 }
 
 func (d *dashboard) curateNow(w http.ResponseWriter, r *http.Request) {
 	_, err := d.curator.Start()
 	switch {
 	case errors.Is(err, tracker.ErrNoSourceOn):
-		d.showCuration(w, r, []string{"Every source is off. Turn one on, then press Curate now."})
-		return
+		backToCuration(w, r, "Every source is off. Turn one on, then press Curate now.")
 	case err != nil:
-		d.showCuration(w, r, []string{err.Error()})
-		return
+		backToCuration(w, r, err.Error())
+	default:
+		backToCuration(w, r, "")
 	}
-	http.Redirect(w, r, "/curation", http.StatusSeeOther)
 }
 
 type listingForm struct {

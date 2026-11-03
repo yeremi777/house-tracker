@@ -484,17 +484,6 @@ func TestWhereNamesWhoCanOpenAnAddress(t *testing.T) {
 	}
 }
 
-func postBody(t *testing.T, srv *httptest.Server, path string, form url.Values) (int, string) {
-	t.Helper()
-	resp, err := noRedirect.PostForm(srv.URL+path, form)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, html.UnescapeString(string(body))
-}
-
 func TestCurationPageSwitchesSourcesAndCuratesNow(t *testing.T) {
 	_, srv, _, tell := setupCurated(t)
 	page := get(t, srv, "/curation")
@@ -502,11 +491,23 @@ func TestCurationPageSwitchesSourcesAndCuratesNow(t *testing.T) {
 		t.Fatalf("curation page misses the sources or the status:\n%s", page)
 	}
 
-	if status, body := postBody(t, srv, "/curation/run", nil); status != http.StatusBadRequest || !strings.Contains(body, "Every source is off") {
-		t.Errorf("Curate now with every source off = %d, want 400 saying every source is off", status)
-	}
-	if status, body := postBody(t, srv, "/curation/switch", url.Values{"source": {"maps"}, "on": {"true"}}); status != http.StatusBadRequest || !strings.Contains(body, "GOOGLE_PLACES_API_KEY") {
-		t.Errorf("switching maps on = %d, want 400 naming the key", status)
+	for _, refused := range []struct {
+		path string
+		form url.Values
+		want string
+	}{
+		{"/curation/run", nil, "Every source is off"},
+		{"/curation/switch", url.Values{"source": {"maps"}, "on": {"true"}}, "GOOGLE_PLACES_API_KEY"},
+	} {
+		resp := post(t, srv, refused.path, refused.form)
+		where := resp.Header.Get("Location")
+		if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(where, "/curation?problem=") {
+			t.Errorf("refused POST %s = %d to %q, want a redirect back to the curation page", refused.path, resp.StatusCode, where)
+			continue
+		}
+		if page := get(t, srv, where); !strings.Contains(page, `class="error"`) || !strings.Contains(page, refused.want) {
+			t.Errorf("after a refused POST %s the page misses %q", refused.path, refused.want)
+		}
 	}
 	if resp := post(t, srv, "/curation/switch", url.Values{"source": {"facebook"}, "on": {"true"}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("POST /curation/switch = %d, want 303", resp.StatusCode)

@@ -259,12 +259,7 @@ func (c *Commands) curation(ctx context.Context, args []string) (string, error) 
 	case last.Running:
 		fmt.Fprintf(&b, "\nLast curation: started %s, still running", last.Started.In(wib).Format("15:04"))
 	default:
-		var fresh, listings int
-		for _, r := range last.Runs {
-			fresh += r.New
-			listings += r.Listings
-		}
-		fmt.Fprintf(&b, "\nLast curation: %s, %d new, %d listings", last.Started.In(wib).Format("15:04"), fresh, listings)
+		b.WriteString("\n\n" + last.Summary)
 	}
 	return b.String(), nil
 }

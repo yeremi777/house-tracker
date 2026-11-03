@@ -239,9 +239,14 @@ func TestCurationShowsAndChangesTheSourceSwitches(t *testing.T) {
 	if got := answer(t, c, "/curation"); !strings.Contains(got, "• facebook: on") {
 		t.Errorf("/curation after switching on = %q", got)
 	}
-	for _, bad := range []string{"/curation maps on", "/curation mamikos on", "/curation facebook maybe"} {
-		if got := answer(t, c, bad); !strings.Contains(got, "/curation <source> on|off") && !strings.Contains(got, "GOOGLE_PLACES_API_KEY") {
-			t.Errorf("%s = %q, want a refusal with the usage or the reason", bad, got)
+	usage := "Use /curation <source> on|off, such as /curation facebook on."
+	for bad, want := range map[string]string{
+		"/curation maps on":        "maps cannot switch on: GOOGLE_PLACES_API_KEY is not set",
+		"/curation mamikos on":     usage,
+		"/curation facebook maybe": usage,
+	} {
+		if got := answer(t, c, bad); got != want {
+			t.Errorf("%s = %q, want %q", bad, got, want)
 		}
 	}
 }
@@ -269,7 +274,7 @@ func TestCurateStartsACurationAndRefusesWhenEverySourceIsOff(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no summary within 5s")
 	}
-	if got := answer(t, c, "/curation"); !strings.Contains(got, "Last curation: 09:00, 1 new, 1 listings") {
+	if got := answer(t, c, "/curation"); !strings.Contains(got, "Curation done (started 09:00)\n• facebook: 1 fetched, 1 new, 1 listings") {
 		t.Errorf("/curation after a run = %q, want the last curation", got)
 	}
 }

@@ -193,7 +193,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	return err
 }
 
-// curationSources builds the enabled Sources in curation order and the post classifier.
+// curationSources builds every Source in curation order, each runnable or with what it lacks, and the post classifier.
 func curationSources(cfg config) ([]tracker.CuratorSource, tracker.Classifier, error) {
 	classifier, err := postClassifier(cfg)
 	if err != nil {
@@ -253,7 +253,6 @@ func postClassifier(cfg config) (tracker.Classifier, error) {
 	return c, nil
 }
 
-// socialOn reports whether a social Source can run and logs why when it cannot.
 // socialUnavailable names what a social Source lacks to run, or "" when it can run.
 func socialUnavailable(configured bool, setting, token string, classifier tracker.Classifier) string {
 	switch {

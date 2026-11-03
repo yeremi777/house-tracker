@@ -37,12 +37,13 @@ type SourceRun struct {
 	Stopped error
 }
 
-// CurationRun is one Curation the operator started; Runs fill in as its Sources finish.
+// CurationRun is one Curation the operator started; Runs fill in as its Sources finish, and Summary is what Telegram heard when it ended.
 type CurationRun struct {
 	Started time.Time
 	Sources []string
 	Running bool
 	Runs    []SourceRun
+	Summary string
 }
 
 // Troubled counts the Sources that stopped early or left posts unclassified.
@@ -192,6 +193,7 @@ func (c *Curator) curate(run *CurationRun, picked []CuratorSource) {
 	c.mu.Lock()
 	run.Running = false
 	summary := curationSummary(*run, reread, rereadErr, c.maxAge)
+	run.Summary = summary
 	c.mu.Unlock()
 	c.tracker.publish(Phone{})
 	log.Print(summary)
@@ -203,7 +205,7 @@ func (c *Curator) curate(run *CurationRun, picked []CuratorSource) {
 // curationSummary is one line per Source, with what stopped it or left its posts unclassified.
 func curationSummary(run CurationRun, reread ReReadReport, rereadErr error, maxAge time.Duration) string {
 	var b strings.Builder
-	b.WriteString("Curation done")
+	fmt.Fprintf(&b, "Curation done (started %s)", run.Started.In(wib).Format("15:04"))
 	if reread.Read > 0 {
 		fmt.Fprintf(&b, "\n• unclassified posts read again: %d, %d kept", reread.Read, reread.Kept)
 	}
