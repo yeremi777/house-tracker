@@ -78,20 +78,20 @@ func TestPageReadsPlacesWithAMobileNumberAsListings(t *testing.T) {
 	}
 }
 
-func TestPageWalksEveryPageOfEveryQuery(t *testing.T) {
+func TestPageReadsTheFirstPageOfEveryAreaBeforeGoingDeeper(t *testing.T) {
 	srv, seen := fakePlaces(t,
-		`{"places": [{"id": "a"}], "nextPageToken": "tok-2"}`,
-		`{"places": [{"id": "b"}]}`,
-		`{"places": [{"id": "c"}]}`,
+		`{"places": [{"id": "tebet-1"}], "nextPageToken": "tok-2"}`,
+		`{"places": [{"id": "kalibata-1"}]}`,
+		`{"places": [{"id": "tebet-2"}]}`,
 	)
-	src, err := places.New(srv.URL, "k", []places.Query{{HouseType: tracker.Kost, Area: "Tebet"}, {HouseType: tracker.Kontrakan, Area: "Setiabudi"}})
+	src, err := places.New(srv.URL, "k", []places.Query{{HouseType: tracker.Kost, Area: "Tebet"}, {HouseType: tracker.Kontrakan, Area: "Kalibata"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var ids []string
 	cursor := ""
-	for range 3 {
+	for range 4 {
 		items, next, err := src.Page(context.Background(), cursor)
 		if err != nil {
 			t.Fatal(err)
@@ -105,14 +105,14 @@ func TestPageWalksEveryPageOfEveryQuery(t *testing.T) {
 		}
 	}
 
-	if strings.Join(ids, ",") != "a,b,c" || cursor != "" {
-		t.Errorf("ids = %v, final cursor = %q; want a,b,c and an empty cursor", ids, cursor)
+	if strings.Join(ids, ",") != "tebet-1,kalibata-1,tebet-2" || cursor != "" {
+		t.Errorf("ids = %v, final cursor = %q; want every first page before page 2, and an empty cursor", ids, cursor)
 	}
-	if got := (*seen)[1].Body; got["pageToken"] != "tok-2" || got["textQuery"] != "kost di Tebet, Jakarta" {
-		t.Errorf("second request = %v, want the same query with the page token", got)
+	if got := (*seen)[1].Body; got["textQuery"] != "kontrakan di Kalibata, Jakarta" || got["pageToken"] != nil {
+		t.Errorf("second request = %v, want Kalibata's first page", got)
 	}
-	if got := (*seen)[2].Body; got["textQuery"] != "kontrakan di Setiabudi, Jakarta" || got["pageToken"] != nil {
-		t.Errorf("third request = %v, want the next query from its first page", got)
+	if got := (*seen)[2].Body; got["textQuery"] != "kost di Tebet, Jakarta" || got["pageToken"] != "tok-2" {
+		t.Errorf("third request = %v, want Tebet's second page with its token", got)
 	}
 }
 

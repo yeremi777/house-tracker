@@ -3,13 +3,14 @@ package places
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,14 +56,22 @@ func New(baseURL, apiKey string, queries []Query) (*Source, error) {
 
 func (s *Source) Name() string { return "maps" }
 
-// Page reads one page of one query; the cursor is "<query index>:<page token>".
+// pending is a query page still to read: the query's index and Google's page token ("" for page 1).
+type pending struct {
+	Query int    `json:"q"`
+	Token string `json:"t"`
+}
+
+// Page reads the next pending page. Pages go breadth first: page 1 of every query, then page 2 of each, and so on,
+// so every area is searched before any area goes deeper. The cursor carries the pages still to read.
 func (s *Source) Page(ctx context.Context, cursor string) ([]tracker.SourceItem, string, error) {
-	index, token, err := parseCursor(cursor, len(s.queries))
+	queue, err := s.parseCursor(cursor)
 	if err != nil {
 		return nil, "", err
 	}
-	q := s.queries[index]
-	resp, err := s.search(ctx, q, token)
+	page, rest := queue[0], queue[1:]
+	q := s.queries[page.Query]
+	resp, err := s.search(ctx, q, page.Token)
 	if err != nil {
 		return nil, "", err
 	}
@@ -70,25 +79,36 @@ func (s *Source) Page(ctx context.Context, cursor string) ([]tracker.SourceItem,
 	for _, p := range resp.Places {
 		items = append(items, tracker.SourceItem{ID: p.ID, Listing: p.listing(q)})
 	}
-	switch {
-	case resp.NextPageToken != "":
-		return items, strconv.Itoa(index) + ":" + resp.NextPageToken, nil
-	case index+1 < len(s.queries):
-		return items, strconv.Itoa(index+1) + ":", nil
+	if resp.NextPageToken != "" {
+		rest = append(rest, pending{Query: page.Query, Token: resp.NextPageToken})
 	}
-	return items, "", nil
+	if len(rest) == 0 {
+		return items, "", nil
+	}
+	next, err := json.Marshal(rest)
+	if err != nil {
+		return nil, "", err
+	}
+	return items, base64.RawURLEncoding.EncodeToString(next), nil
 }
 
-func parseCursor(cursor string, queries int) (int, string, error) {
+func (s *Source) parseCursor(cursor string) ([]pending, error) {
 	if cursor == "" {
-		return 0, "", nil
+		queue := make([]pending, len(s.queries))
+		for i := range s.queries {
+			queue[i] = pending{Query: i}
+		}
+		return queue, nil
 	}
-	rawIndex, token, ok := strings.Cut(cursor, ":")
-	index, err := strconv.Atoi(rawIndex)
-	if !ok || err != nil || index < 0 || index >= queries {
-		return 0, "", fmt.Errorf("google maps cursor %q is not one this source made", cursor)
+	var queue []pending
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err == nil {
+		err = json.Unmarshal(raw, &queue)
 	}
-	return index, token, nil
+	if err != nil || len(queue) == 0 || slices.ContainsFunc(queue, func(p pending) bool { return p.Query < 0 || p.Query >= len(s.queries) }) {
+		return nil, fmt.Errorf("google maps cursor %q is not one this source made", cursor)
+	}
+	return queue, nil
 }
 
 type searchResponse struct {
