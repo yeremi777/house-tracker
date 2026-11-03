@@ -18,5 +18,12 @@
   "dashboard": {
     "address": "127.0.0.1:8080",
     "budget": 1300000
+  },
+  "curation": {
+    "areas": ["Tebet", "Setiabudi", "Mampang Prapatan", "Pancoran"],
+    "house_types": ["kost"],
+    "limits": {
+      "maps": 20
+    }
   }
 }

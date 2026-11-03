@@ -16,6 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"house-tracker/internal/dashboard"
+	"house-tracker/internal/places"
 	"house-tracker/internal/telegram"
 	"house-tracker/internal/tracker"
 	"house-tracker/internal/whatsapp"
@@ -24,9 +25,9 @@ import (
 const usage = `usage:
   tracker [-config config.json] pair <your number>            link your WhatsApp as a device
   tracker [-config config.json] send <number> <kost|kontrakan> queue an Opener
-  tracker [-config config.json] run                            send queued Openers and watch replies
+  tracker [-config config.json] run [--limit maps=20]          curate listings, send queued Openers, watch replies
 
-run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment.`
+run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to the settings file")
@@ -64,8 +65,8 @@ func dispatch(ctx context.Context, configPath string, args []string) error {
 		return pair(ctx, db, tr, args[1])
 	case args[0] == "send" && len(args) == 3:
 		return send(ctx, tr, args[1], args[2])
-	case args[0] == "run" && len(args) == 1:
-		return run(ctx, db, tr, cfg)
+	case args[0] == "run":
+		return run(ctx, db, tr, cfg, args[1:])
 	}
 	flag.Usage()
 	return fmt.Errorf("unknown command %q", args)
@@ -110,7 +111,20 @@ func send(ctx context.Context, tr *tracker.Tracker, number, houseType string) er
 	return nil
 }
 
-func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config) error {
+func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args []string) error {
+	flags := flag.NewFlagSet("run", flag.ContinueOnError)
+	limitFlag := flags.String("limit", "", "items to curate per source, such as maps=20 (default from config)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	limits, err := parseLimits(*limitFlag, cfg.Curation.Limits)
+	if err != nil {
+		return err
+	}
+	sources, err := curationSources(cfg)
+	if err != nil {
+		return err
+	}
 	policy := cfg.policy()
 	bot, err := telegram.New("https://api.telegram.org", os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_CHAT_ID"))
 	if err != nil {
@@ -132,6 +146,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config) error
 	}()
 	defer site.Close()
 	log.Printf("dashboard at http://%s", listener.Addr())
+	curate(ctx, tr, sources, limits)
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
 		return err
@@ -153,6 +168,47 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config) error
 		}
 	}
 	return err
+}
+
+// curationSources builds the enabled Sources; a Source without its credentials is off and says so.
+func curationSources(cfg config) ([]tracker.Source, error) {
+	var sources []tracker.Source
+	key := os.Getenv("GOOGLE_PLACES_API_KEY")
+	if key == "" {
+		log.Print("maps source off: GOOGLE_PLACES_API_KEY is not set")
+		return sources, nil
+	}
+	var queries []places.Query
+	for _, raw := range cfg.Curation.HouseTypes {
+		houseType, err := tracker.ParseHouseType(raw)
+		if err != nil {
+			return nil, fmt.Errorf("curation house_types: %w", err)
+		}
+		for _, area := range cfg.Curation.Areas {
+			queries = append(queries, places.Query{HouseType: houseType, Area: area})
+		}
+	}
+	mapsSource, err := places.New("https://places.googleapis.com", key, queries)
+	if err != nil {
+		return nil, fmt.Errorf("maps source: %w", err)
+	}
+	return append(sources, mapsSource), nil
+}
+
+// curate runs one Curation per Source; a failing Source is logged and the others still run.
+func curate(ctx context.Context, tr *tracker.Tracker, sources []tracker.Source, limits map[string]int) {
+	for _, src := range sources {
+		limit := limits[src.Name()]
+		if limit < 1 {
+			log.Printf("curation %s skipped: no limit configured", src.Name())
+			continue
+		}
+		report, err := tr.Curate(ctx, src, limit)
+		log.Printf("curation %s: %d fetched, %d new, %d listings", report.Source, report.Fetched, report.New, report.Listings)
+		if err != nil {
+			log.Printf("curation %s stopped early: %v", src.Name(), err)
+		}
+	}
 }
 
 func sendLoop(ctx context.Context, r *tracker.Runner, poll time.Duration) {

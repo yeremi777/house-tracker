@@ -59,3 +59,28 @@ func TestLoadConfigRefusesBadInput(t *testing.T) {
 		t.Errorf("missing file: error = %v, want one naming the file", err)
 	}
 }
+
+func TestShippedConfigCuratesKostOnGoogleMaps(t *testing.T) {
+	cfg, err := loadConfig("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Curation.Areas) == 0 || len(cfg.Curation.HouseTypes) != 1 || cfg.Curation.HouseTypes[0] != "kost" || cfg.Curation.Limits["maps"] != 20 {
+		t.Errorf("curation = %+v, want areas, kost only, and a maps limit of 20", cfg.Curation)
+	}
+}
+
+func TestParseLimitsOverridesTheConfigPerSource(t *testing.T) {
+	got, err := parseLimits("maps=5", map[string]int{"maps": 20})
+	if err != nil || got["maps"] != 5 {
+		t.Errorf("parseLimits(maps=5) = %v, %v; want maps 5", got, err)
+	}
+	if got, err := parseLimits("", map[string]int{"maps": 20}); err != nil || got["maps"] != 20 {
+		t.Errorf("parseLimits(\"\") = %v, %v; want the config's 20", got, err)
+	}
+	for _, bad := range []string{"maps", "maps=0", "maps=-1", "maps=x", "mamikos=10"} {
+		if _, err := parseLimits(bad, map[string]int{"maps": 20}); err == nil {
+			t.Errorf("parseLimits(%q) succeeded, want error", bad)
+		}
+	}
+}

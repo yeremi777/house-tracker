@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"house-tracker/internal/tracker"
@@ -31,6 +35,34 @@ type config struct {
 		Address string `json:"address"`
 		Budget  int64  `json:"budget"`
 	} `json:"dashboard"`
+	Curation struct {
+		Areas      []string       `json:"areas"`
+		HouseTypes []string       `json:"house_types"`
+		Limits     map[string]int `json:"limits"`
+	} `json:"curation"`
+}
+
+// sourceNames are the Source names a limit can name.
+var sourceNames = []string{"maps"}
+
+// parseLimits applies a --limit value such as "maps=20" over the configured limits.
+func parseLimits(flagValue string, configured map[string]int) (map[string]int, error) {
+	limits := maps.Clone(configured)
+	if flagValue == "" {
+		return limits, nil
+	}
+	for part := range strings.SplitSeq(flagValue, ",") {
+		name, rawLimit, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || !slices.Contains(sourceNames, name) {
+			return nil, fmt.Errorf("--limit %q: use source=count with a source from %v", part, sourceNames)
+		}
+		limit, err := strconv.Atoi(rawLimit)
+		if err != nil || limit < 1 {
+			return nil, fmt.Errorf("--limit %q: count must be a positive number", part)
+		}
+		limits[name] = limit
+	}
+	return limits, nil
 }
 
 type duration time.Duration
