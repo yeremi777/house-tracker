@@ -2,7 +2,7 @@ package tracker
 
 import (
 	"context"
-	"errors"
+	"fmt"
 )
 
 // SourceItem is one post or place from a Source; Listing is nil when the item has no WhatsApp number.
@@ -28,5 +28,75 @@ type CurationReport struct {
 
 // Curate takes up to limit unseen Source items from src, fetching at most five times limit.
 func (t *Tracker) Curate(ctx context.Context, src Source, limit int) (CurationReport, error) {
-	return CurationReport{}, errors.New("not implemented")
+	report := CurationReport{Source: src.Name()}
+	if limit < 1 {
+		return report, fmt.Errorf("curation limit for %s must be at least 1", report.Source)
+	}
+	ceiling := 5 * limit
+	cursor := ""
+	for {
+		items, next, err := src.Page(ctx, cursor)
+		if err != nil {
+			return report, fmt.Errorf("curate %s: %w", report.Source, err)
+		}
+		for _, item := range items {
+			if report.New == limit || report.Fetched == ceiling {
+				return report, nil
+			}
+			report.Fetched++
+			isNew, err := t.recordSourceItem(ctx, report.Source, item)
+			if err != nil {
+				return report, err
+			}
+			if isNew {
+				report.New++
+				if item.Listing != nil {
+					report.Listings++
+				}
+			}
+		}
+		if next == "" || report.New == limit || report.Fetched == ceiling {
+			return report, nil
+		}
+		cursor = next
+	}
+}
+
+// recordSourceItem stores an unseen item with its outcome and Listing together, and reports whether it was unseen.
+func (t *Tracker) recordSourceItem(ctx context.Context, source string, item SourceItem) (bool, error) {
+	if item.ID == "" {
+		return false, fmt.Errorf("%s returned an item without an id", source)
+	}
+	outcome := "no_phone"
+	if item.Listing != nil {
+		outcome = "listing"
+	}
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO source_item (source, external_id, outcome, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		source, item.ID, outcome, t.clock.Now().UnixMilli())
+	if err != nil {
+		return false, fmt.Errorf("record %s item %s: %w", source, item.ID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	if item.Listing != nil {
+		l := *item.Listing
+		l.Source = source
+		if err := insertListing(ctx, tx, l, t.clock.Now()); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if item.Listing != nil {
+		t.publish(item.Listing.Phone)
+	}
+	return true, nil
 }

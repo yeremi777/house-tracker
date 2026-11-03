@@ -63,6 +63,18 @@ type ContactSummary struct {
 
 // AddListing records a Listing; its number shows in the Inbox until approved.
 func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
+	if err := insertListing(ctx, t.db, l, t.clock.Now()); err != nil {
+		return err
+	}
+	t.publish(l.Phone)
+	return nil
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func insertListing(ctx context.Context, db execer, l Listing, now time.Time) error {
 	switch {
 	case l.Phone == (Phone{}):
 		return ErrInvalidPhone
@@ -78,13 +90,12 @@ func (t *Tracker) AddListing(ctx context.Context, l Listing) error {
 		priceMin = sql.NullInt64{Int64: l.Price.Min, Valid: true}
 		priceMax = sql.NullInt64{Int64: l.Price.Max, Valid: l.Price.Max != 0}
 	}
-	_, err := t.db.ExecContext(ctx,
+	_, err := db.ExecContext(ctx,
 		`INSERT INTO listing (phone, source, house_type, price_min, price_max, area, note, url, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		l.Phone.e164, l.Source, l.HouseType.name, priceMin, priceMax, l.Area, l.Note, l.URL, t.clock.Now().UnixMilli())
+		l.Phone.e164, l.Source, l.HouseType.name, priceMin, priceMax, l.Area, l.Note, l.URL, now.UnixMilli())
 	if err != nil {
 		return fmt.Errorf("add listing for %s: %w", l.Phone, err)
 	}
-	t.publish(l.Phone)
 	return nil
 }
 
