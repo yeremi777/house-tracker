@@ -87,7 +87,14 @@ type pendingPost struct {
 	copies      []string
 }
 
-// Curate reads up to limit unseen items no older than maxAge from src, fetching at most five times limit.
+// pageFetch is when a page was fetched, kept as the page's last fetch once all its items were taken.
+type pageFetch struct {
+	cursor string
+	at     time.Time
+}
+
+// Curate reads up to limit unseen items no older than maxAge from src, fetching at most five times limit
+// and asking each page only for items since its last fetch.
 func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time.Duration, classifier Classifier) (CurationReport, error) {
 	report := CurationReport{Source: src.Name()}
 	if limit < 1 {
@@ -101,14 +108,25 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time
 	}
 	ceiling := 5 * limit
 	oldest := t.clock.Now().Add(-maxAge)
+	var whole []pageFetch
 	cursor := ""
 	for report.New < limit && report.Fetched < ceiling {
-		items, next, err := src.Page(ctx, cursor, time.Time{})
+		since, err := t.lastFetch(ctx, report.Source, cursor)
+		if err != nil {
+			return report, errors.Join(err, flush())
+		}
+		if since.Before(oldest) {
+			since = oldest
+		}
+		fetchedAt := t.clock.Now()
+		items, next, err := src.Page(ctx, cursor, since)
 		if err != nil {
 			return report, errors.Join(fmt.Errorf("curate %s: %w", report.Source, err), flush())
 		}
+		cut := false
 		for _, item := range items {
 			if report.New == limit || report.Fetched == ceiling {
+				cut = true
 				break
 			}
 			report.Fetched++
@@ -159,12 +177,42 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time
 				return report, errors.Join(err, flush())
 			}
 		}
+		if !cut {
+			whole = append(whole, pageFetch{cursor: cursor, at: fetchedAt})
+		}
 		if next == "" {
 			break
 		}
 		cursor = next
 	}
-	return report, flush()
+	if err := flush(); err != nil {
+		return report, err
+	}
+	return report, t.recordFetches(ctx, report.Source, whole)
+}
+
+// lastFetch is when the page at cursor was last fetched whole, or the zero time.
+func (t *Tracker) lastFetch(ctx context.Context, source, cursor string) (time.Time, error) {
+	var ms int64
+	err := t.db.QueryRowContext(ctx, `SELECT fetched_at FROM source_fetch WHERE source = ? AND cursor = ?`, source, cursor).Scan(&ms)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("look up the last fetch of %s page %q: %w", source, cursor, err)
+	}
+	return time.UnixMilli(ms), nil
+}
+
+func (t *Tracker) recordFetches(ctx context.Context, source string, fetches []pageFetch) error {
+	for _, f := range fetches {
+		if _, err := t.db.ExecContext(ctx,
+			`INSERT INTO source_fetch (source, cursor, fetched_at) VALUES (?, ?, ?) ON CONFLICT (source, cursor) DO UPDATE SET fetched_at = excluded.fetched_at`,
+			source, f.cursor, f.at.UnixMilli()); err != nil {
+			return fmt.Errorf("record the fetch of %s page %q: %w", source, f.cursor, err)
+		}
+	}
+	return nil
 }
 
 // classifyAndRecord classifies a batch; a missing or failing classifier leaves it unclassified.

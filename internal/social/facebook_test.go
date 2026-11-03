@@ -74,6 +74,29 @@ func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 	}
 }
 
+func TestPageAsksApifyOnlyForPostsNewerThanSince(t *testing.T) {
+	srv, calls := fakeApify(t, 200, posts, posts)
+	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []string{kostGroup}, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wib := time.FixedZone("WIB", 7*60*60)
+
+	if _, _, err := fb.Page(context.Background(), "", time.Date(2026, 11, 3, 15, 4, 5, 0, wib)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := fb.Page(context.Background(), "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := (*calls)[0].Body["onlyPostsNewerThan"]; got != "2026-11-03T08:04:05" {
+		t.Errorf("onlyPostsNewerThan = %v, want the since time in UTC", got)
+	}
+	if got, ok := (*calls)[1].Body["onlyPostsNewerThan"]; ok {
+		t.Errorf("onlyPostsNewerThan = %v without a since, want it left out", got)
+	}
+}
+
 func TestPageRunsOneGroupPerPage(t *testing.T) {
 	srv, calls := fakeApify(t, 200, `[{"id": "a", "text": "x"}]`, `[{"id": "b", "text": "y"}]`)
 	fb, err := social.NewFacebook(srv.URL, "t", []string{kostGroup, "https://www.facebook.com/groups/kontrakanjakarta"}, 5)

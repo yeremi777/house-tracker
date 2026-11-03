@@ -49,8 +49,8 @@ type groupPost struct {
 	Error string `json:"error"`
 }
 
-// Page runs the actor for the group at cursor and returns its newest posts first.
-func (f *Facebook) Page(ctx context.Context, cursor string, _ time.Time) ([]tracker.SourceItem, string, error) {
+// Page runs the actor for the group at cursor, asking only for posts newer than since, and returns its newest posts first.
+func (f *Facebook) Page(ctx context.Context, cursor string, since time.Time) ([]tracker.SourceItem, string, error) {
 	index := 0
 	if cursor != "" {
 		var err error
@@ -59,7 +59,7 @@ func (f *Facebook) Page(ctx context.Context, cursor string, _ time.Time) ([]trac
 		}
 	}
 	group := f.groups[index]
-	posts, err := f.run(ctx, group)
+	posts, err := f.run(ctx, group, since)
 	if err != nil {
 		return nil, "", err
 	}
@@ -85,12 +85,17 @@ func postedAt(p groupPost) time.Time {
 	return t
 }
 
-func (f *Facebook) run(ctx context.Context, group string) ([]groupPost, error) {
-	posts, err := runActor[groupPost](ctx, f.actor, map[string]any{
+func (f *Facebook) run(ctx context.Context, group string, since time.Time) ([]groupPost, error) {
+	input := map[string]any{
 		"startUrls":    []map[string]string{{"url": group}},
 		"resultsLimit": f.postsPerGroup,
 		"viewOption":   "CHRONOLOGICAL",
-	})
+	}
+	if !since.IsZero() {
+		// The actor reads a partial ISO timestamp as UTC.
+		input["onlyPostsNewerThan"] = since.UTC().Format("2006-01-02T15:04:05")
+	}
+	posts, err := runActor[groupPost](ctx, f.actor, input)
 	if err != nil {
 		return nil, fmt.Errorf("facebook group %s: %w", group, err)
 	}
