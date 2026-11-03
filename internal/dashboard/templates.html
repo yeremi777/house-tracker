@@ -23,7 +23,6 @@ nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); font-weight: 600; background: var(--bg); }
 main { padding: 20px 16px 48px; }
-main.narrow { max-width: 860px; }
 @media (min-width: 900px) {
   body { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
   header { position: sticky; top: 0; height: 100vh; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 20px; padding: 20px 12px; border-bottom: 0; border-right: 1px solid var(--line); }
@@ -36,8 +35,11 @@ h1 { font-size: 20px; margin: 0 0 16px; }
 h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; align-items: start; }
-.cards > .card { margin: 0; }
+.list { display: grid; gap: 10px; }
+.cards > .card, .list > .card { margin: 0; }
 .cards > p { grid-column: 1 / -1; margin: 0; }
+.list > p { margin: 0; }
+form.card { max-width: 640px; padding: 4px 20px 20px; }
 .cards.fill { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
 p { max-width: 75ch; }
 .note.clamped { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -131,7 +133,7 @@ new EventSource("/events").addEventListener("change", async () => {
 
 {{define "listing"}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener">open post</a>{{end}}{{if .Note}}<div class="muted note">{{.Note}}</div>{{end}}</div>{{end}}
 
-{{define "entries"}}<div class="cards">{{range .}}
+{{define "entries"}}<div class="list">{{range .}}
 <div class="card row">
   <input type="checkbox" name="phone" value="{{.Phone}}" id="p{{.Phone}}" aria-label="Approve {{.Phone}}">
   <div class="grow">
@@ -161,7 +163,7 @@ new EventSource("/events").addEventListener("change", async () => {
   </form>
   <section id="link-only"><h2>No WhatsApp number</h2>
     <p class="muted">Follow these up yourself through the post, then mark them done.</p>
-    <div class="cards">{{range .Inbox.LinkOnly}}
+    <div class="list">{{range .Inbox.LinkOnly}}
     <div class="card row">
       <div class="grow">{{template "listing" .}}</div>
       <form method="post" action="/link-only/{{.ID}}/done"><input type="hidden" name="budget" value="{{$.Budget}}"><button type="submit">Done</button></form>
@@ -184,7 +186,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   {{range .Errors}}<p class="error">{{.}}</p>{{end}}
   <form method="post" action="/checked/delete">
     <section id="skipped"><h2>Skipped numbers</h2>
-    <div class="cards">{{range .Checked.Skipped}}
+    <div class="list">{{range .Checked.Skipped}}
     <div class="card row">
       <input type="checkbox" name="phone" value="{{.Phone}}" id="s{{.Phone}}" aria-label="Select {{.Phone}}">
       <div class="grow">
@@ -196,7 +198,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
     {{else}}<p class="muted">Nothing here.</p>{{end}}</div>
     </section>
     <section id="done"><h2>Done, no WhatsApp number</h2>
-    <div class="cards">{{range .Checked.Done}}
+    <div class="list">{{range .Checked.Done}}
     <div class="card row">
       <input type="checkbox" name="listing" value="{{.ID}}" aria-label="Select this post">
       <div class="grow">{{template "listing" .}}</div>
@@ -255,7 +257,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 {{define "new-listing"}}{{template "head" "Add listing"}}
 <body>
 {{template "nav" "new"}}
-<main class="narrow">
+<main>
   <h1>Add listing</h1>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   <form method="post" action="/listings" class="card">
@@ -297,7 +299,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 {{define "conversation"}}{{template "head" "Conversation"}}
 <body>
 {{template "nav" "conversations"}}
-<main class="narrow">
+<main>
   <h1>{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</h1>
   <p><a href="{{waLink .Phone}}">Open in WhatsApp</a></p>
   {{if .Listings}}<h2>Listings</h2>{{range .Listings}}{{template "listing" .}}{{end}}{{end}}
