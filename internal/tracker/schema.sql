@@ -25,6 +25,19 @@ CREATE TABLE IF NOT EXISTS message (
 
 CREATE INDEX IF NOT EXISTS message_by_contact ON message (phone, at);
 
+CREATE TABLE IF NOT EXISTS chat_message (
+    id        TEXT PRIMARY KEY,
+    phone     TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    body      TEXT NOT NULL,
+    push_name TEXT NOT NULL DEFAULT '',
+    lat       REAL,
+    lng       REAL,
+    at        INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS chat_message_by_phone ON chat_message (phone, at);
+
 CREATE TABLE IF NOT EXISTS location (
     id         INTEGER PRIMARY KEY,
     phone      TEXT NOT NULL REFERENCES contact (phone),

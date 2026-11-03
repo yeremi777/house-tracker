@@ -168,3 +168,76 @@ func TestOpenRefusesADatabaseWithoutTheReachedByColumn(t *testing.T) {
 		t.Errorf("Open = %v, want an error that says how to add reached_by", err)
 	}
 }
+
+func TestAChatStartedBeforeItsListingJoinsTheConversationWhenTheListingIsAdded(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := phone(t, "081234567890")
+	pin := tracker.Message{ID: "in-2", Phone: p, Direction: tracker.Incoming, PushName: "Bu Sri", Location: &tracker.Coordinates{Lat: -6.2297, Lng: 106.8295}, At: at(3, 9, 10)}
+	owner := tracker.Message{ID: "in-3", Phone: p, Direction: tracker.Incoming, PushName: "Bu Sri", Text: "masih ada mas, cek https://maps.app.goo.gl/AbC123xyz", At: at(3, 9, 11)}
+	h.receive(t, tracker.Message{ID: "out-1", Phone: p, Direction: tracker.Outgoing, Text: "halo bu, kontrakannya masih ada?", At: at(3, 9, 5)})
+	h.receive(t, pin)
+	h.receive(t, owner)
+	h.receive(t, owner)
+	if c := h.conversation(t, p); len(c.Messages) != 0 {
+		t.Fatalf("conversation before the listing = %+v, want none", c)
+	}
+
+	h.list(t, "081234567890", tracker.Kontrakan, 0)
+
+	c := h.conversation(t, p)
+	if want := []string{"halo bu, kontrakannya masih ada?", "", "masih ada mas, cek https://maps.app.goo.gl/AbC123xyz"}; !slices.Equal(bodies(c), want) {
+		t.Errorf("messages = %q, want %q", bodies(c), want)
+	}
+	if c.Name != "Bu Sri" {
+		t.Errorf("name = %q, want the owner's WhatsApp name", c.Name)
+	}
+	if len(c.Locations) != 2 || c.Locations[0].Coordinates == nil || *c.Locations[0].Coordinates != *pin.Location || c.Locations[1].MapsURL != "https://maps.app.goo.gl/AbC123xyz" {
+		t.Errorf("locations = %+v, want the shared pin and the maps link", c.Locations)
+	}
+	if w := h.waiting(t); len(w) != 1 || w[0].Phone != p || !w[0].Since.Equal(at(3, 9, 10)) {
+		t.Errorf("waiting = %+v, want the owner waiting since their first unanswered message", w)
+	}
+	if len(h.notifier.texts) != 0 {
+		t.Errorf("alerts = %q, want none for messages before the listing", h.notifier.texts)
+	}
+}
+
+func TestAChatStartedBeforeACuratedListingJoinsTheConversationOnTheNextMessage(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := phone(t, "081111111111")
+	h.receive(t, tracker.Message{ID: "out-1", Phone: p, Direction: tracker.Outgoing, Text: "halo pak, kostnya masih ada?", At: at(3, 9, 5)})
+	h.receive(t, tracker.Message{ID: "in-1", Phone: p, Direction: tracker.Incoming, PushName: "Pak Budi", Text: "ada mas", At: at(3, 9, 6)})
+	h.clock.now = h.clock.now.Add(time.Hour)
+	h.curateWith(t, []tracker.SourceItem{textItem("post", "kost tebet 1jt WA 0811 1111 1111")}, &fakeClassifier{reply: offer})
+
+	h.receive(t, tracker.Message{ID: "out-2", Phone: p, Direction: tracker.Outgoing, Text: "boleh lihat besok?", At: at(3, 10, 30)})
+
+	c := h.conversation(t, p)
+	if want := []string{"halo pak, kostnya masih ada?", "ada mas", "boleh lihat besok?"}; !slices.Equal(bodies(c), want) {
+		t.Errorf("messages = %q, want %q", bodies(c), want)
+	}
+	if c.Name != "Pak Budi" {
+		t.Errorf("name = %q, want the owner's WhatsApp name", c.Name)
+	}
+}
+
+func TestAMessageDeliveredAgainAfterACuratedListingStillMakesTheContact(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := phone(t, "081111111111")
+	owner := tracker.Message{ID: "in-1", Phone: p, Direction: tracker.Incoming, PushName: "Pak Budi", Text: "kost masih ada", At: at(3, 9, 6)}
+	h.receive(t, owner)
+	h.clock.now = h.clock.now.Add(time.Hour)
+	h.curateWith(t, []tracker.SourceItem{textItem("post", "kost tebet 1jt WA 0811 1111 1111")}, &fakeClassifier{reply: offer})
+
+	h.receive(t, owner)
+
+	if c, ok := h.contact(t, p); !ok || c.ReachedBy != tracker.ReachedByYou {
+		t.Fatalf("contact = %+v (found %v), want a Contact reached by you", c, ok)
+	}
+	if got := bodies(h.conversation(t, p)); !slices.Equal(got, []string{"kost masih ada"}) {
+		t.Errorf("messages = %q, want the message once", got)
+	}
+	if len(h.notifier.texts) != 0 {
+		t.Errorf("alerts = %q, want none for a message from before the listing", h.notifier.texts)
+	}
+}

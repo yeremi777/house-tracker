@@ -8,7 +8,7 @@ The tracker sends each Contact one Opener from your own WhatsApp number and tell
 - Sends the Opener `halo selamat <pagi|siang|sore|malam>, saya mau bertanya soal <kost|kontrakan>?`. The greeting follows the WIB hour at the moment of sending.
 - Shows "typing..." for a few seconds before each Opener.
 - Records every message with a Contact, also the ones you send from your phone.
-- Tracks a landlord you chat by hand: when a number with a Listing exchanges a message with you, it becomes a Contact marked "by you", with no Opener.
+- Tracks a landlord you chat by hand: when a number with a Listing exchanges a message with you, it becomes a Contact marked "by you", with no Opener. Messages from before it had a Listing join its conversation.
 - Saves shared locations and Google Maps links from replies.
 - Sends a Telegram alert for each reply.
 - Sends one line asking you to check `/waiting` when owners replied while the tracker was off and still wait on you.

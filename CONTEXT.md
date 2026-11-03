@@ -78,6 +78,7 @@ _Avoid_: unread, pending, needs reply
 - A **Contact** moves from the **Inbox** to the **Queue** only by the operator's approval
 - A **Contact** receives at most one **Opener**, ever
 - A **Contact** starts from the operator's approval, which sends an **Opener**, or from a message between the operator and a number that has a **Listing**, which sends none
+- A chat with a number that has no **Listing** is kept, and it joins the **Contact**'s conversation once the number gets a **Listing**
 - A **Contact** is **Waiting on you** from the owner's message until the operator's next message
 
 ## Example dialogue

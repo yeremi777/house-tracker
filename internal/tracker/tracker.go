@@ -268,7 +268,7 @@ func (d Direction) column() string {
 	return "in"
 }
 
-// recordMessage stores a Contact's message once; a non-Contact's message only marks a known chat.
+// recordMessage stores a Contact's message once; a non-Contact's message marks a known chat and waits in its chat until a Listing makes it a Contact.
 func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, isNew bool, err error) {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -288,31 +288,27 @@ func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, is
 			if _, err := tx.ExecContext(ctx, `INSERT INTO known_chat (phone) VALUES (?) ON CONFLICT DO NOTHING`, m.Phone.e164); err != nil {
 				return "", false, fmt.Errorf("record known chat %s: %w", m.Phone, err)
 			}
+			var lat, lng sql.NullFloat64
+			if m.Location != nil {
+				lat = sql.NullFloat64{Float64: m.Location.Lat, Valid: true}
+				lng = sql.NullFloat64{Float64: m.Location.Lng, Valid: true}
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO chat_message (id, phone, direction, body, push_name, lat, lng, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+				m.ID, m.Phone.e164, m.Direction.column(), m.Text, m.PushName, lat, lng, m.At.UnixMilli()); err != nil {
+				return "", false, fmt.Errorf("keep message %s of %s: %w", m.ID, m.Phone, err)
+			}
 			return "", false, tx.Commit()
 		}
 	} else if err != nil {
 		return "", false, fmt.Errorf("look up contact %s: %w", m.Phone, err)
 	}
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO message (id, phone, direction, body, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-		m.ID, m.Phone.e164, m.Direction.column(), m.Text, m.At.UnixMilli())
+	inserted, err := insertMessage(ctx, tx, m)
 	if err != nil {
-		return "", false, fmt.Errorf("record message %s: %w", m.ID, err)
+		return "", false, err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return name, false, err
-	}
-	for _, loc := range locationsIn(m) {
-		var lat, lng sql.NullFloat64
-		if loc.Coordinates != nil {
-			lat = sql.NullFloat64{Float64: loc.Coordinates.Lat, Valid: true}
-			lng = sql.NullFloat64{Float64: loc.Coordinates.Lng, Valid: true}
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO location (phone, message_id, lat, lng, maps_url) VALUES (?, ?, ?, ?, ?)`,
-			m.Phone.e164, m.ID, lat, lng, loc.MapsURL); err != nil {
-			return "", false, fmt.Errorf("record location of %s: %w", m.ID, err)
-		}
+	if !inserted {
+		return name, false, tx.Commit()
 	}
 	if name == "" && m.Direction == Incoming && m.PushName != "" {
 		name = m.PushName
@@ -348,8 +344,85 @@ func contactByYou(ctx context.Context, tx *sql.Tx, phone Phone, now time.Time) (
 	if err != nil {
 		return false, fmt.Errorf("track %s as a contact: %w", phone, err)
 	}
-	n, err := res.RowsAffected()
-	return n == 1, err
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	return true, adoptChat(ctx, tx, phone)
+}
+
+// adoptChat moves the messages kept from before phone became a Contact into its conversation, named after the owner.
+func adoptChat(ctx context.Context, tx *sql.Tx, phone Phone) error {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, direction, body, push_name, lat, lng, at FROM chat_message WHERE phone = ? ORDER BY at, rowid`, phone.e164)
+	if err != nil {
+		return fmt.Errorf("read the earlier chat of %s: %w", phone, err)
+	}
+	var kept []Message
+	for rows.Next() {
+		m := Message{Phone: phone, Direction: Incoming}
+		var (
+			direction string
+			lat, lng  sql.NullFloat64
+			atMs      int64
+		)
+		if err := rows.Scan(&m.ID, &direction, &m.Text, &m.PushName, &lat, &lng, &atMs); err != nil {
+			rows.Close()
+			return err
+		}
+		if direction == "out" {
+			m.Direction = Outgoing
+		}
+		if lat.Valid && lng.Valid {
+			m.Location = &Coordinates{Lat: lat.Float64, Lng: lng.Float64}
+		}
+		m.At = time.UnixMilli(atMs)
+		kept = append(kept, m)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	name := ""
+	for _, m := range kept {
+		if _, err := insertMessage(ctx, tx, m); err != nil {
+			return err
+		}
+		if m.Direction == Incoming && m.PushName != "" {
+			name = m.PushName
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE contact SET name = ? WHERE phone = ? AND name = ''`, name, phone.e164); err != nil {
+		return fmt.Errorf("name contact %s: %w", phone, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_message WHERE phone = ?`, phone.e164); err != nil {
+		return fmt.Errorf("clear the earlier chat of %s: %w", phone, err)
+	}
+	return nil
+}
+
+// insertMessage stores a Contact's message with its locations, and reports false when the message was stored before.
+func insertMessage(ctx context.Context, tx *sql.Tx, m Message) (bool, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO message (id, phone, direction, body, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+		m.ID, m.Phone.e164, m.Direction.column(), m.Text, m.At.UnixMilli())
+	if err != nil {
+		return false, fmt.Errorf("record message %s: %w", m.ID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	for _, loc := range locationsIn(m) {
+		var lat, lng sql.NullFloat64
+		if loc.Coordinates != nil {
+			lat = sql.NullFloat64{Float64: loc.Coordinates.Lat, Valid: true}
+			lng = sql.NullFloat64{Float64: loc.Coordinates.Lng, Valid: true}
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO location (phone, message_id, lat, lng, maps_url) VALUES (?, ?, ?, ?, ?)`,
+			m.Phone.e164, m.ID, lat, lng, loc.MapsURL); err != nil {
+			return false, fmt.Errorf("record location of %s: %w", m.ID, err)
+		}
+	}
+	return true, nil
 }
 
 // markReachedByYou records that you started the chat with a queued Contact, so it needs no Opener.
