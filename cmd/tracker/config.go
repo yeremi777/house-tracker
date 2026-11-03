@@ -47,6 +47,13 @@ type config struct {
 		} `json:"groups"`
 		PostsPerGroup int `json:"posts_per_group"`
 	} `json:"facebook"`
+	Threads struct {
+		Keywords []struct {
+			Keyword   string `json:"keyword"`
+			HouseType string `json:"house_type"`
+		} `json:"keywords"`
+		PostsPerKeyword int `json:"posts_per_keyword"`
+	} `json:"threads"`
 	LLM struct {
 		BaseURL string `json:"base_url"`
 		Model   string `json:"model"`
@@ -54,7 +61,7 @@ type config struct {
 }
 
 // sourceNames are the Source names a limit can name.
-var sourceNames = []string{"maps", "fb"}
+var sourceNames = []string{"maps", "fb", "threads"}
 
 // parseLimits applies a --limit value such as "maps=20" over the configured limits.
 func parseLimits(flagValue string, configured map[string]int) (map[string]int, error) {

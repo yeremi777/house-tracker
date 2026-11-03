@@ -27,10 +27,10 @@ import (
 const usage = `usage:
   tracker [-config config.json] pair <your number>            link your WhatsApp as a device
   tracker [-config config.json] send <number> <kost|kontrakan> queue an Opener
-  tracker [-config config.json] run [--limit fb=30,maps=20]    curate listings, send queued Openers, watch replies
+  tracker [-config config.json] run [--limit fb=30,threads=10] curate listings, send queued Openers, watch replies
 
 run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, GOOGLE_PLACES_API_KEY for the maps source,
-and APIFY_TOKEN with LLM_API_KEY for the fb source, from the environment.`
+and APIFY_TOKEN with LLM_API_KEY for the fb and threads sources, from the environment.`
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to the settings file")
@@ -183,12 +183,40 @@ func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 	if mapsSrc != nil {
 		sources = append(sources, mapsSrc)
 	}
-	fb, classifier, err := facebookSource(cfg)
+	classifier, err := postClassifier(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	if fb != nil {
+	token := os.Getenv("APIFY_TOKEN")
+	if social("fb", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
+		groups := make([]apify.Group, len(cfg.Facebook.Groups))
+		for i, g := range cfg.Facebook.Groups {
+			houseType, err := tracker.ParseHouseType(g.HouseType)
+			if err != nil {
+				return nil, nil, fmt.Errorf("facebook group %s: %w", g.URL, err)
+			}
+			groups[i] = apify.Group{URL: g.URL, HouseType: houseType}
+		}
+		fb, err := apify.NewFacebook("https://api.apify.com", token, groups, cfg.Facebook.PostsPerGroup)
+		if err != nil {
+			return nil, nil, fmt.Errorf("fb source: %w", err)
+		}
 		sources = append(sources, fb)
+	}
+	if social("threads", len(cfg.Threads.Keywords) > 0, "threads.keywords", token, classifier) {
+		keywords := make([]apify.Keyword, len(cfg.Threads.Keywords))
+		for i, k := range cfg.Threads.Keywords {
+			houseType, err := tracker.ParseHouseType(k.HouseType)
+			if err != nil {
+				return nil, nil, fmt.Errorf("threads keyword %q: %w", k.Keyword, err)
+			}
+			keywords[i] = apify.Keyword{Text: k.Keyword, HouseType: houseType}
+		}
+		th, err := apify.NewThreads("https://api.apify.com", token, keywords, cfg.Threads.PostsPerKeyword)
+		if err != nil {
+			return nil, nil, fmt.Errorf("threads source: %w", err)
+		}
+		sources = append(sources, th)
 	}
 	return sources, classifier, nil
 }
@@ -216,37 +244,33 @@ func mapsSource(cfg config) (*places.Source, error) {
 	return src, nil
 }
 
-// facebookSource needs groups, an Apify token, and an LLM key, since unread posts would only fill the Inbox unclassified.
-func facebookSource(cfg config) (*apify.Facebook, tracker.Classifier, error) {
-	token, llmKey := os.Getenv("APIFY_TOKEN"), os.Getenv("LLM_API_KEY")
+// postClassifier is nil when LLM_API_KEY is not set, which switches the social Sources off.
+func postClassifier(cfg config) (tracker.Classifier, error) {
+	key := os.Getenv("LLM_API_KEY")
+	if key == "" {
+		return nil, nil
+	}
+	c, err := llm.New(cfg.LLM.BaseURL, key, cfg.LLM.Model)
+	if err != nil {
+		return nil, fmt.Errorf("llm: %w", err)
+	}
+	return c, nil
+}
+
+// social reports whether a social Source can run, logging why when it cannot:
+// unread posts would only fill the Inbox unclassified, so it needs the classifier too.
+func social(name string, configured bool, setting, token string, classifier tracker.Classifier) bool {
 	switch {
-	case len(cfg.Facebook.Groups) == 0:
-		log.Print("fb source off: no facebook.groups in the config")
-		return nil, nil, nil
+	case !configured:
+		log.Printf("%s source off: no %s in the config", name, setting)
 	case token == "":
-		log.Print("fb source off: APIFY_TOKEN is not set")
-		return nil, nil, nil
-	case llmKey == "":
-		log.Print("fb source off: LLM_API_KEY is not set")
-		return nil, nil, nil
+		log.Printf("%s source off: APIFY_TOKEN is not set", name)
+	case classifier == nil:
+		log.Printf("%s source off: LLM_API_KEY is not set", name)
+	default:
+		return true
 	}
-	groups := make([]apify.Group, len(cfg.Facebook.Groups))
-	for i, g := range cfg.Facebook.Groups {
-		houseType, err := tracker.ParseHouseType(g.HouseType)
-		if err != nil {
-			return nil, nil, fmt.Errorf("facebook group %s: %w", g.URL, err)
-		}
-		groups[i] = apify.Group{URL: g.URL, HouseType: houseType}
-	}
-	fb, err := apify.NewFacebook("https://api.apify.com", token, groups, cfg.Facebook.PostsPerGroup)
-	if err != nil {
-		return nil, nil, fmt.Errorf("fb source: %w", err)
-	}
-	classifier, err := llm.New(cfg.LLM.BaseURL, llmKey, cfg.LLM.Model)
-	if err != nil {
-		return nil, nil, fmt.Errorf("llm: %w", err)
-	}
-	return fb, classifier, nil
+	return false
 }
 
 // curate runs one Curation per Source; a failing Source is logged and the others still run.

@@ -100,3 +100,16 @@ func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
 		t.Errorf("parseLimits(fb=10,maps=3) = %v, %v", got, err)
 	}
 }
+
+func TestShippedConfigLeavesThreadsOffUntilKeywordsAreListed(t *testing.T) {
+	cfg, err := loadConfig("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Threads.Keywords) != 0 || cfg.Threads.PostsPerKeyword != 10 || cfg.Curation.Limits["threads"] != 10 {
+		t.Errorf("threads = %+v with limit %d, want no keywords, 10 posts per keyword and a limit of 10", cfg.Threads, cfg.Curation.Limits["threads"])
+	}
+	if got, err := parseLimits("threads=5", cfg.Curation.Limits); err != nil || got["threads"] != 5 {
+		t.Errorf("parseLimits(threads=5) = %v, %v", got, err)
+	}
+}

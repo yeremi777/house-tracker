@@ -24,7 +24,8 @@
     "house_types": ["kost"],
     "limits": {
       "maps": 20,
-      "fb": 30
+      "fb": 30,
+      "threads": 10
     }
   },
   "facebook": {
@@ -34,6 +35,10 @@
       {"url": "https://www.facebook.com/groups/440638535047205", "house_type": "kontrakan"}
     ],
     "posts_per_group": 10
+  },
+  "threads": {
+    "keywords": [],
+    "posts_per_keyword": 10
   },
   "llm": {
     "base_url": "https://openrouter.ai/api/v1",
