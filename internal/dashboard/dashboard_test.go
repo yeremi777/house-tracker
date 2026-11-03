@@ -562,7 +562,7 @@ func TestASwitchFromTelegramReachesTheCurationPageLive(t *testing.T) {
 			if !strings.Contains(getRaw(t, srv, "/curation"), `name="on" value="false"`) {
 				t.Error("the curation page does not show facebook on")
 			}
-			if !strings.Contains(getRaw(t, srv, "/curation"), `new EventSource("/events")`) {
+			if !strings.Contains(getRaw(t, srv, "/curation"), `liveChanges(swapMain, swapMain)`) {
 				t.Error("the curation page does not listen for changes")
 			}
 			return

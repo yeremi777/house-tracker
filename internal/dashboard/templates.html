@@ -110,6 +110,25 @@ function clampNotes() {
   });
 }
 document.addEventListener("DOMContentLoaded", clampNotes);
+// liveChanges listens for tracker changes only while this tab is on screen, because a browser holds at most six
+// connections to one site and a page load waits for a free one; onReturn runs when a hidden tab comes back.
+function liveChanges(onChange, onReturn) {
+  let source = null;
+  const listen = () => {
+    source = new EventSource("/events");
+    source.addEventListener("change", onChange);
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      source?.close();
+      source = null;
+    } else if (!source) {
+      listen();
+      onReturn?.();
+    }
+  });
+  if (!document.hidden) listen();
+}
 </script>
 </head>
 {{end}}
@@ -127,11 +146,12 @@ document.addEventListener("DOMContentLoaded", clampNotes);
 {{end}}
 
 {{define "live-swap"}}<script>
-new EventSource("/events").addEventListener("change", async () => {
+const swapMain = async () => {
   const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
   document.querySelector("main").replaceWith(page.querySelector("main"));
   clampNotes();
-});
+};
+liveChanges(swapMain, swapMain);
 </script>
 {{end}}
 
@@ -179,7 +199,7 @@ new EventSource("/events").addEventListener("change", async () => {
   </section>
 </main>
 <script>
-new EventSource("/events").addEventListener("change", () => document.getElementById("live").classList.add("show"));
+liveChanges(() => document.getElementById("live").classList.add("show"));
 </script>
 </body>
 </html>{{end}}
