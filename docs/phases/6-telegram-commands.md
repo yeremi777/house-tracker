@@ -1,4 +1,4 @@
-# Phase 7: Telegram commands
+# Phase 6: Telegram commands
 
 The Telegram bot shows the tracker's state when you are away from the dashboard.
 

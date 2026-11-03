@@ -1,4 +1,4 @@
-# Phase 6: Google Maps
+# Phase 7: Google Maps
 
 The tracker finds kost and kontrakan on Google Maps that have a phone number.
 

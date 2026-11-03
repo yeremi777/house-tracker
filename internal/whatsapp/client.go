@@ -44,7 +44,7 @@ func Open(ctx context.Context, db *sql.DB) (*Client, error) {
 // and returns once the account's existing chats are recorded in tr.
 func (c *Client) Pair(ctx context.Context, phone tracker.Phone, tr *tracker.Tracker, show func(code string)) error {
 	if c.cli.Store.ID != nil {
-		return errors.New("already linked; unlink this device in WhatsApp > Linked devices and delete the database to pair again")
+		return errors.New("already linked; to pair again, log this device out in WhatsApp > Linked devices, run `tracker run` once so it clears the session, then pair")
 	}
 	qr, err := c.cli.GetQRChannel(ctx)
 	if err != nil {

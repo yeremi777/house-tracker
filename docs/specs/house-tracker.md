@@ -19,8 +19,8 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 3. **Curation**: Source items, skip-seen, and per-Source limits with the depth ceiling; ends when AC-19 to AC-21 and AC-23 pass.
 4. **Extraction and Facebook**: regex phones, batched LLM classification, link-only Listings, and the Apify Facebook Source; ends when AC-24 to AC-30, AC-32, and AC-33 pass.
 5. **Threads**: the Apify Threads Source, built against an actor whose output a test run with the operator's token confirmed; ends when AC-31 passes.
-6. **Google Maps**: the Places Source, on only when `GOOGLE_PLACES_API_KEY` is set; ends when AC-22 passes against a live Text Search.
-7. **Telegram commands**: the bot answers the operator's commands while the tracker runs; ends when AC-34 to AC-36 pass.
+6. **Telegram commands**: the bot answers the operator's commands while the tracker runs; ends when AC-34 to AC-36 pass.
+7. **Google Maps**: the Places Source, on only when `GOOGLE_PLACES_API_KEY` is set; ends when AC-22 passes against a live Text Search.
 
 ## Acceptance criteria
 
@@ -66,13 +66,13 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 ### Threads
 - AC-31: The Apify Threads Source reads posts for the configured keywords, keyed by Threads post id.
 
-### Google Maps
-- AC-22: The Places Source turns a Text Search for each configured area and house type into Listings with the place's phone number and Maps link, keyed by `place_id`.
-
 ### Telegram commands
 - AC-34: While `tracker run` runs, the Telegram bot answers `/waiting`, `/chats`, `/inbox`, `/dashboard`, and `/help` from the configured chat only, ignores every other chat, and sets these commands as its menu.
 - AC-35: `/waiting` lists the Contacts Waiting on you with a `wa.me` link each; `/chats` lists the latest Contacts with their state; `/inbox` gives the count of each Inbox section and the in-budget and link-only Listings with their post links.
 - AC-36: `/dashboard` answers with the dashboard address and says that it opens only on the laptop that runs the tracker; any other text gets the command list.
+
+### Google Maps
+- AC-22: The Places Source turns a Text Search for each configured area and house type into Listings with the place's phone number and Maps link, keyed by `place_id`.
 
 ## Verification
 go build ./...
