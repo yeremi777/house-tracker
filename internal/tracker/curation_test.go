@@ -212,9 +212,9 @@ func TestEachPageAsksOnlyForPostsSinceItsLastFetchWithinMaxAge(t *testing.T) {
 	h.curate(t, src, 10)
 
 	for _, cursor := range []string{"", "2"} {
-		want := []time.Time{start.Add(-maxAge), start, h.clock.now.Add(-maxAge)}
+		want := []time.Time{start.Add(-maxAge), start.Add(-time.Hour), h.clock.now.Add(-maxAge)}
 		if got := src.sinces[cursor]; !slices.EqualFunc(got, want, time.Time.Equal) {
-			t.Errorf("page %q asked since %v, want max age, then the last fetch, then max age again after 5 days", cursor, got)
+			t.Errorf("page %q asked since %v, want max age, then an hour before the last fetch, then max age again after 5 days", cursor, got)
 		}
 	}
 }

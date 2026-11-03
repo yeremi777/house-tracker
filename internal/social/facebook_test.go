@@ -46,7 +46,7 @@ func TestPageReadsTheNewestPostsOfAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, next, err := fb.Page(context.Background(), "", time.Time{})
+	items, next, err := fb.Page(context.Background(), kostGroup, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +82,10 @@ func TestPageAsksApifyOnlyForPostsNewerThanSince(t *testing.T) {
 	}
 	wib := time.FixedZone("WIB", 7*60*60)
 
-	if _, _, err := fb.Page(context.Background(), "", time.Date(2026, 11, 3, 15, 4, 5, 0, wib)); err != nil {
+	if _, _, err := fb.Page(context.Background(), kostGroup, time.Date(2026, 11, 3, 15, 4, 5, 0, wib)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := fb.Page(context.Background(), "", time.Time{}); err != nil {
+	if _, _, err := fb.Page(context.Background(), kostGroup, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -104,7 +104,11 @@ func TestPageRunsOneGroupPerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, next, err := fb.Page(context.Background(), "", time.Time{})
+	none, next, err := fb.Page(context.Background(), "", time.Time{})
+	if err != nil || len(none) != 0 || next != kostGroup || len(*calls) != 0 {
+		t.Fatalf("first page = %+v, %q, %v after %d calls; want no items, the first group next, and no actor run", none, next, err, len(*calls))
+	}
+	first, next, err := fb.Page(context.Background(), next, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +130,10 @@ func TestPageCursorNamesItsGroupWhenGroupsAreReordered(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, next, err := before.Page(context.Background(), "", time.Time{})
-	if err != nil {
+	if err != nil || next != kostGroup {
+		t.Fatalf("first cursor = %q, %v; want the first group's url", next, err)
+	}
+	if _, next, err = before.Page(context.Background(), next, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,6 +149,17 @@ func TestPageCursorNamesItsGroupWhenGroupsAreReordered(t *testing.T) {
 	}
 }
 
+func TestPageFailsWhenTheGroupReturnsOnlyErrors(t *testing.T) {
+	srv, _ := fakeApify(t, 200, `[{"url": "https://www.facebook.com/groups/infokostjakarta", "error": "Login required"}]`)
+	fb, err := social.NewFacebook(srv.URL, "t", []string{kostGroup}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := fb.Page(context.Background(), kostGroup, time.Time{}); err == nil || !strings.Contains(err.Error(), "Login required") {
+		t.Errorf("error = %v, want the group's error so its last fetch stays", err)
+	}
+}
+
 func TestPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 	srv, _ := fakeApify(t, 401, `{"error": {"type": "user-or-token-not-found", "message": "User was not found or authentication token is not valid"}}`)
 	fb, err := social.NewFacebook(srv.URL, "apify_api_secret", []string{kostGroup}, 5)
@@ -149,7 +167,7 @@ func TestPageReportsApifyErrorsWithoutTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = fb.Page(context.Background(), "", time.Time{})
+	_, _, err = fb.Page(context.Background(), kostGroup, time.Time{})
 
 	if err == nil || !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "token is not valid") || strings.Contains(err.Error(), "apify_api_secret") {
 		t.Errorf("error = %v, want the 401 with apify's message and no token", err)

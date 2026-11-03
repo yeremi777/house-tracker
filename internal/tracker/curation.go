@@ -87,6 +87,9 @@ type pendingPost struct {
 	copies      []string
 }
 
+// fetchOverlap asks again for the hour before a page's last fetch, because Facebook can show a post later than the time it carries.
+const fetchOverlap = time.Hour
+
 // pageFetch is when a page was fetched, kept as the page's last fetch once all its items were taken.
 type pageFetch struct {
 	cursor string
@@ -115,6 +118,7 @@ func (t *Tracker) Curate(ctx context.Context, src Source, limit int, maxAge time
 		if err != nil {
 			return report, errors.Join(err, flush())
 		}
+		since = since.Add(-fetchOverlap)
 		if since.Before(oldest) {
 			since = oldest
 		}

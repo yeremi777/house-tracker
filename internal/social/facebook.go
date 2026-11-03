@@ -53,13 +53,15 @@ type groupPost struct {
 	Error string `json:"error"`
 }
 
-// Page runs the actor for the group at cursor, asking only for posts newer than since, and returns its newest posts first.
+// Page runs the actor for the group named by cursor, asking only for posts newer than since, and returns its newest posts first;
+// the first page holds no posts and names the first group, so every group's page is its url.
 func (f *Facebook) Page(ctx context.Context, cursor string, since time.Time) ([]tracker.SourceItem, string, error) {
-	index := 0
-	if cursor != "" {
-		if index = slices.Index(f.groups, cursor); index < 0 {
-			return nil, "", fmt.Errorf("facebook cursor %q is not one of the configured groups", cursor)
-		}
+	if cursor == "" {
+		return nil, f.groups[0], nil
+	}
+	index := slices.Index(f.groups, cursor)
+	if index < 0 {
+		return nil, "", fmt.Errorf("facebook cursor %q is not one of the configured groups", cursor)
 	}
 	group := f.groups[index]
 	posts, err := f.run(ctx, group, since)
@@ -67,13 +69,22 @@ func (f *Facebook) Page(ctx context.Context, cursor string, since time.Time) ([]
 		return nil, "", err
 	}
 	slices.SortStableFunc(posts, func(a, b groupPost) int { return postedAt(b).Compare(postedAt(a)) })
-	var items []tracker.SourceItem
+	var (
+		items    []tracker.SourceItem
+		problems []string
+	)
 	for _, p := range posts {
 		if p.Error != "" || p.ID == "" {
-			log.Printf("facebook group %s: skipped an item: %s", group, cmp.Or(p.Error, "no post id"))
+			problems = append(problems, cmp.Or(p.Error, "no post id"))
 			continue
 		}
 		items = append(items, tracker.SourceItem{ID: p.ID, Post: &tracker.Post{Text: p.Text, URL: p.URL, PostedAt: postedAt(p)}})
+	}
+	if len(items) == 0 && len(problems) > 0 {
+		return nil, "", fmt.Errorf("facebook group %s returned no posts: %s", group, strings.Join(problems, "; "))
+	}
+	for _, problem := range problems {
+		log.Printf("facebook group %s: skipped an item: %s", group, problem)
 	}
 	next := ""
 	if index+1 < len(f.groups) {
