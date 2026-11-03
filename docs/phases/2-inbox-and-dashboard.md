@@ -10,7 +10,7 @@ A local web page where you choose which Contacts get an Opener.
   - **No WhatsApp number**: Link-only Listings. Follow them up through the post link, then press **Done**.
 - **Queue selected** moves the checked numbers to the Queue.
 - **Add listing** adds a number you found yourself, such as on a "terima kost" sign, to the Inbox.
-- **Conversations** lists every Contact, with the ones Waiting on you first. Each page shows the Listings with their post links, the messages, and the locations. It updates live.
+- **Conversations** lists every Contact, with the ones Waiting on you first. A **by you** tag marks the ones you chatted by hand. Each page shows the Listings with their post links, the messages, and the locations. It updates live.
 
 ## Rules
 

@@ -1,22 +1,15 @@
 # next-improvements: draft
 
 ## Destination
-A settled spec for four improvements: tracking landlords the operator chats by hand, auto-approval by rules set from Telegram, a marker and filter for how each Contact was reached, and a limit that splits evenly across groups and keywords.
+A settled spec for three improvements: auto-approval by rules set from Telegram, a marker and filter for how each Contact was reached, and a limit that splits evenly across groups and keywords.
 
 ## Decisions so far
-- [Manual chats]: a message the operator sends from the phone to a number that has a Listing makes that number a Contact marked "by you", with no Opener; it leaves the Inbox, and its replies get Telegram alerts, reminders, and a Conversations page like any Contact.
-- [Manual chats, other numbers]: a message with a number that has no Listing stays a known chat and stays untracked.
 - [Auto-approval safety]: an auto-approved Contact goes through the Queue, so the send window, the daily cap, the gaps, and the one-Opener rule still apply.
 - [Approval by default]: the Inbox checklist stays the way to start; auto-approval is off until the operator turns it on.
+- [Marker source]: the marker reads `contact.reached_by`, which already holds `tracker` or `you`; auto-approval adds a third value.
 - [Split formula]: a Source's limit splits evenly across its groups or keywords, the remainder going to the first ones; 30 across 4 groups is 8 + 8 + 7 + 7.
 
 ## Open decisions
-### Manual chats: existing known chats · Mode: HITL
-Should the change also move the numbers already in known chats that have a Listing into Contacts marked "by you"?
-
-### Manual chats: contact state · Mode: HITL
-The `contact` table needs a "by you" state next to `queued` and `sent`, which takes a one-time migration with a backup. Is a new state right, or should a manual chat count as `sent`?
-
 ### Auto-approval: rules · Mode: HITL
 Which Listings qualify: in Budget, in one of the areas, read by the LLM, and with a WhatsApp number? Should a Listing with an unknown price ever qualify?
 
@@ -33,7 +26,7 @@ Does auto-approval get its own daily cap below the 20 Openers a day, and can the
 Facebook bills every fetched post, and the limit counts new posts. Does the split set the posts fetched per group, the new posts taken per group, or both?
 
 ## Not yet specified
-- How the dashboard shows the marker and filter for "auto", "by you", and "you approved" on Conversations.
+- How the dashboard filter for "auto", "by you", and "you approved" looks on Conversations.
 - How Telegram reports Contacts that auto-approval queued.
 
 ## Out of scope
