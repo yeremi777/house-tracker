@@ -1,0 +1,105 @@
+package tracker_test
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/yeremi777/house-tracker/internal/tracker"
+)
+
+func (h *harness) contact(t *testing.T, p tracker.Phone) (tracker.ContactSummary, bool) {
+	t.Helper()
+	all, err := h.tracker.Contacts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(all, func(c tracker.ContactSummary) bool { return c.Phone == p })
+	if i < 0 {
+		return tracker.ContactSummary{}, false
+	}
+	return all[i], true
+}
+
+func TestChattingALandlordByHandMakesThemATrackedContact(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := h.list(t, "081234567890", tracker.Kontrakan, 1_200_000)
+
+	h.receive(t, tracker.Message{ID: "phone-1", Phone: p, Direction: tracker.Outgoing, Text: "halo pak, kontrakannya masih ada?", At: at(3, 9, 5)})
+
+	c, ok := h.contact(t, p)
+	if !ok || c.ReachedBy != tracker.ReachedByYou || c.Status != tracker.StatusSent || c.HouseType != tracker.Kontrakan {
+		t.Fatalf("contact = %+v (found %v), want a sent kontrakan Contact reached by you", c, ok)
+	}
+	if inBudget, unknown := h.inbox(t, 1_300_000); len(inBudget)+len(unknown) != 0 {
+		t.Errorf("inbox = %v %v, want the number out of the Inbox", inBudget, unknown)
+	}
+
+	h.receive(t, reply(p, "in-1", "masih ada", at(3, 9, 20)))
+	if want := []string{"+6281234567890 replied:\nmasih ada\nhttps://wa.me/6281234567890"}; !slices.Equal(h.notifier.texts, want) {
+		t.Errorf("alerts = %q, want the reply alerted", h.notifier.texts)
+	}
+	if w := h.waiting(t); len(w) != 1 || w[0].Phone != p {
+		t.Errorf("waiting = %v, want the landlord", w)
+	}
+}
+
+func TestALandlordWhoWritesFirstIsTrackedToo(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	p := h.list(t, "081234567890", tracker.Kost, 0)
+
+	h.receive(t, reply(p, "in-1", "mas, kamarnya masih kosong", at(3, 9, 5)))
+
+	if c, ok := h.contact(t, p); !ok || c.ReachedBy != tracker.ReachedByYou {
+		t.Errorf("contact = %+v (found %v), want a Contact reached by you", c, ok)
+	}
+	if len(h.notifier.texts) != 1 {
+		t.Errorf("alerts = %q, want the message alerted", h.notifier.texts)
+	}
+}
+
+func TestChatsWithNumbersWithoutAListingStayUntracked(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	friend := phone(t, "081234567890")
+
+	h.receive(t, tracker.Message{ID: "phone-1", Phone: friend, Direction: tracker.Outgoing, Text: "makan yuk", At: at(3, 9, 5)})
+
+	if c, ok := h.contact(t, friend); ok {
+		t.Errorf("contact = %+v, want no Contact for a number without a Listing", c)
+	}
+}
+
+func TestKnownChatsWithAListingBecomeTrackedContacts(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	landlord := phone(t, "081111111111")
+	friend := phone(t, "082222222222")
+	queued := h.enqueue(t, "083333333333", tracker.Kost)
+	if err := h.tracker.RecordKnownChats(ctx, []tracker.Phone{landlord, friend, queued}); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.now = h.clock.now.Add(time.Hour)
+	h.list(t, "081111111111", tracker.Kost, 1_000_000)
+
+	tracked, err := h.tracker.TrackKnownLandlords(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tracked != 1 {
+		t.Errorf("tracked %d, want only the landlord", tracked)
+	}
+	if c, ok := h.contact(t, landlord); !ok || c.ReachedBy != tracker.ReachedByYou || c.Status != tracker.StatusSent {
+		t.Errorf("landlord = %+v (found %v), want a sent Contact reached by you", c, ok)
+	}
+	if _, ok := h.contact(t, friend); ok {
+		t.Error("the friend became a Contact")
+	}
+	if c, _ := h.contact(t, queued); c.ReachedBy != tracker.ReachedByTracker || c.Status != tracker.StatusQueued {
+		t.Errorf("queued contact = %+v, want it unchanged", c)
+	}
+	if again, err := h.tracker.TrackKnownLandlords(ctx); err != nil || again != 0 {
+		t.Errorf("second pass = %d, %v; want nothing new", again, err)
+	}
+}

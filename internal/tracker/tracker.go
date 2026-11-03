@@ -275,12 +275,17 @@ func (t *Tracker) recordMessage(ctx context.Context, m Message) (name string, is
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `SELECT name FROM contact WHERE phone = ?`, m.Phone.e164).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO known_chat (phone) VALUES (?) ON CONFLICT DO NOTHING`, m.Phone.e164); err != nil {
-			return "", false, fmt.Errorf("record known chat %s: %w", m.Phone, err)
+		landlord, err := contactByYou(ctx, tx, m.Phone, t.clock.Now())
+		if err != nil {
+			return "", false, err
 		}
-		return "", false, tx.Commit()
-	}
-	if err != nil {
+		if !landlord {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO known_chat (phone) VALUES (?) ON CONFLICT DO NOTHING`, m.Phone.e164); err != nil {
+				return "", false, fmt.Errorf("record known chat %s: %w", m.Phone, err)
+			}
+			return "", false, tx.Commit()
+		}
+	} else if err != nil {
 		return "", false, fmt.Errorf("look up contact %s: %w", m.Phone, err)
 	}
 	res, err := tx.ExecContext(ctx,
@@ -336,4 +341,17 @@ func (t *Tracker) publish(phone Phone) {
 		default:
 		}
 	}
+}
+
+// contactByYou makes phone a Contact reached by you when it has a Listing, and reports whether it did.
+func contactByYou(ctx context.Context, tx *sql.Tx, phone Phone, now time.Time) (bool, error) {
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO contact (phone, house_type, status, reached_by, queued_at)
+		SELECT phone, house_type, 'sent', 'you', ? FROM listing WHERE phone = ? ORDER BY discovered_at, id LIMIT 1`,
+		now.UnixMilli(), phone.e164)
+	if err != nil {
+		return false, fmt.Errorf("track %s as a contact: %w", phone, err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }

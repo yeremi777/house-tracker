@@ -299,3 +299,20 @@ func TestListingsShowTheirPostLink(t *testing.T) {
 		t.Errorf("conversation page misses the post link:\n%s", page)
 	}
 }
+
+func TestConversationsMarkContactsYouChattedByHand(t *testing.T) {
+	tr, srv := setup(t)
+	addManual(t, srv, "081234567890", "kost", "")
+	rn, err := tracker.NewRunner(tr, nil, notifier{}, policy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := tracker.ParsePhone("081234567890")
+	if err := rn.Receive(context.Background(), tracker.Message{ID: "phone-1", Phone: p, Direction: tracker.Outgoing, Text: "halo pak", At: time.Date(2026, 11, 3, 9, 30, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if page := get(t, srv, "/conversations"); !strings.Contains(page, "+6281234567890") || !strings.Contains(page, "by you") {
+		t.Errorf("conversations page misses the contact chatted by hand:\n%s", page)
+	}
+}

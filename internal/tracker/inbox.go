@@ -49,11 +49,20 @@ const (
 )
 
 // ContactSummary is one Contact as the conversation list shows it.
+// ReachedBy says who started the chat with a Contact.
+type ReachedBy string
+
+const (
+	ReachedByTracker ReachedBy = "tracker"
+	ReachedByYou     ReachedBy = "you"
+)
+
 type ContactSummary struct {
 	Phone        Phone
 	Name         string
 	HouseType    HouseType
 	Status       Status
+	ReachedBy    ReachedBy
 	LastActivity time.Time
 	WaitingOnYou bool
 }
@@ -221,7 +230,7 @@ func scanListing(rows *sql.Rows) (Listing, error) {
 // Contacts lists every Contact, the ones Waiting on you first, then the latest activity first.
 func (t *Tracker) Contacts(ctx context.Context) ([]ContactSummary, error) {
 	rows, err := t.db.QueryContext(ctx, `
-		SELECT c.phone, c.name, c.house_type, c.status,
+		SELECT c.phone, c.name, c.house_type, c.status, c.reached_by,
 			COALESCE((SELECT MAX(m.at) FROM message m WHERE m.phone = c.phone), c.queued_at) AS last_at,
 			COALESCE((SELECT m.direction FROM message m WHERE m.phone = c.phone ORDER BY m.at DESC, m.rowid DESC LIMIT 1), '') = 'in' AS waiting
 		FROM contact c
@@ -236,15 +245,17 @@ func (t *Tracker) Contacts(ctx context.Context) ([]ContactSummary, error) {
 			c         ContactSummary
 			houseType string
 			status    string
+			reachedBy string
 			lastMs    int64
 		)
-		if err := rows.Scan(&c.Phone.e164, &c.Name, &houseType, &status, &lastMs, &c.WaitingOnYou); err != nil {
+		if err := rows.Scan(&c.Phone.e164, &c.Name, &houseType, &status, &reachedBy, &lastMs, &c.WaitingOnYou); err != nil {
 			return nil, err
 		}
 		if c.HouseType, err = ParseHouseType(houseType); err != nil {
 			return nil, err
 		}
 		c.Status = Status(status)
+		c.ReachedBy = ReachedBy(reachedBy)
 		c.LastActivity = time.UnixMilli(lastMs)
 		contacts = append(contacts, c)
 	}
@@ -303,4 +314,22 @@ func (t *Tracker) MarkDone(ctx context.Context, id int64) error {
 	}
 	t.publish(Phone{})
 	return nil
+}
+
+// TrackKnownLandlords makes every known chat whose number has a Listing a Contact reached by you, and returns how many it made.
+func (t *Tracker) TrackKnownLandlords(ctx context.Context) (int, error) {
+	res, err := t.db.ExecContext(ctx, `
+		INSERT INTO contact (phone, house_type, status, reached_by, queued_at)
+		SELECT k.phone, (SELECT l.house_type FROM listing l WHERE l.phone = k.phone ORDER BY l.discovered_at, l.id LIMIT 1), 'sent', 'you', ?
+		FROM known_chat k
+		WHERE EXISTS (SELECT 1 FROM listing l WHERE l.phone = k.phone) AND k.phone NOT IN (SELECT phone FROM contact)`,
+		t.clock.Now().UnixMilli())
+	if err != nil {
+		return 0, fmt.Errorf("track known landlords: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if n > 0 {
+		t.publish(Phone{})
+	}
+	return int(n), err
 }

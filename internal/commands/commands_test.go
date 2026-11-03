@@ -97,6 +97,16 @@ func TestWaitingListsWhoWaitsOnYouWithAWhatsAppLink(t *testing.T) {
 	if got := answer(t, c, "/chats"); !strings.Contains(got, "Bu Sari") || !strings.Contains(got, "waiting on you") || !strings.Contains(got, "https://wa.me/6281234567890") {
 		t.Errorf("/chats = %q, want the contact, its state, and its link", got)
 	}
+	byHand, _ := tracker.ParsePhone("082222222222")
+	if err := tr.AddListing(ctx, tracker.Listing{Phone: byHand, Source: "manual", HouseType: tracker.Kost}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Receive(ctx, tracker.Message{ID: "phone-1", Phone: byHand, Direction: tracker.Outgoing, Text: "halo", At: time.Date(2026, 11, 3, 9, 20, 0, 0, wib)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := answer(t, c, "/chats"); !strings.Contains(got, "+6282222222222 · kost · sent · by you") {
+		t.Errorf("/chats = %q, want the contact chatted by hand marked by you", got)
+	}
 }
 
 func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
