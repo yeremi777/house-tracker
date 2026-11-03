@@ -588,8 +588,8 @@ func TestInboxSectionsShowFiveCardsAPage(t *testing.T) {
 	if next == nil {
 		t.Fatalf("no Next link in:\n%s", inBudget)
 	}
-	if !strings.Contains(next[1], "budget=1300000") {
-		t.Errorf("Next link %q drops the budget", next[1])
+	if !strings.Contains(next[1], "budget=1300000") || !strings.HasSuffix(next[1], "#in-budget") {
+		t.Errorf("Next link %q drops the budget or does not return to its section", next[1])
 	}
 	if count(section(first, "unknown-price")) != 1 {
 		t.Error("price unknown lost its number")
@@ -612,7 +612,7 @@ func TestCheckedSectionsShowFiveCardsAPage(t *testing.T) {
 		post(t, srv, "/skip", url.Values{"phone": {"+62" + phone[1:]}})
 	}
 	skipped := section(get(t, srv, "/checked"), "skipped")
-	if n := strings.Count(skipped, `name="phone"`); n != 5 || !strings.Contains(skipped, "Skipped numbers (6)") || !strings.Contains(skipped, "checked_skipped=2") {
+	if n := strings.Count(skipped, `name="phone"`); n != 5 || !strings.Contains(skipped, "Skipped numbers (6)") || !strings.Contains(skipped, "checked_skipped=2#skipped") {
 		t.Errorf("first page of skipped shows %d numbers:\n%s", n, skipped)
 	}
 }

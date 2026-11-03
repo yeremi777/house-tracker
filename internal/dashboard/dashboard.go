@@ -118,8 +118,9 @@ type page[T any] struct {
 	Prev, Next         string
 }
 
-// pageOf cuts items to the page that query names under key; a page past the end is the last page, and links keep every other query value.
-func pageOf[T any](items []T, query url.Values, key string) page[T] {
+// pageOf cuts items to the page that query names under key; a page past the end is the last page,
+// and links keep every other query value and return to the section with the id anchor.
+func pageOf[T any](items []T, query url.Values, key, anchor string) page[T] {
 	pages := max(1, (len(items)+perPage-1)/perPage)
 	n, err := strconv.Atoi(query.Get(key))
 	if err != nil || n < 1 {
@@ -130,7 +131,7 @@ func pageOf[T any](items []T, query url.Values, key string) page[T] {
 	link := func(to int) string {
 		q := maps.Clone(query)
 		q.Set(key, strconv.Itoa(to))
-		return "?" + q.Encode()
+		return "?" + q.Encode() + "#" + anchor
 	}
 	p := page[T]{Items: items[start:end], Total: len(items), First: start + 1, Last: end}
 	if n > 1 {
@@ -176,9 +177,9 @@ func (d *dashboard) showInbox(w http.ResponseWriter, r *http.Request, budget int
 	q := r.URL.Query()
 	d.render(w, status, "inbox", inboxPage{
 		Budget:       budget,
-		InBudget:     pageOf(in.InBudget, q, "in_budget"),
-		UnknownPrice: pageOf(in.UnknownPrice, q, "unknown_price"),
-		LinkOnly:     pageOf(in.LinkOnly, q, "link_only"),
+		InBudget:     pageOf(in.InBudget, q, "in_budget", "in-budget"),
+		UnknownPrice: pageOf(in.UnknownPrice, q, "unknown_price", "unknown-price"),
+		LinkOnly:     pageOf(in.LinkOnly, q, "link_only", "link-only"),
 		Errors:       problems,
 	})
 }
@@ -248,7 +249,7 @@ func (d *dashboard) showChecked(w http.ResponseWriter, r *http.Request, problems
 		status = http.StatusBadRequest
 	}
 	q := r.URL.Query()
-	d.render(w, status, "checked", checkedPage{Skipped: pageOf(c.Skipped, q, "checked_skipped"), Done: pageOf(c.Done, q, "checked_done"), Errors: problems})
+	d.render(w, status, "checked", checkedPage{Skipped: pageOf(c.Skipped, q, "checked_skipped", "skipped"), Done: pageOf(c.Done, q, "checked_done", "done"), Errors: problems})
 }
 
 func (d *dashboard) undo(w http.ResponseWriter, r *http.Request) {
