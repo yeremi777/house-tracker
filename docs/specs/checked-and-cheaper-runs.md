@@ -16,15 +16,16 @@ The Inbox shows only numbers and posts the operator has not handled, everything 
 ### Checked
 - AC-1: Skip on a numbered Inbox entry makes the number a Skipped number: it leaves the Inbox, and Listings that later Curations find for it stay out too.
 - AC-2: Skip refuses a number that has no Listing, is already a Contact, or is a known chat.
-- AC-3: Checked lists the Skipped numbers with their Listings and the done Link-only Listings.
+- AC-3: Checked lists the Skipped numbers that are not Contacts, with their Listings, and the done Link-only Listings; a Listing added by hand puts its Skipped number back in the Inbox, and a Skipped number's posts are never sent to the classifier again.
 - AC-4: Undo on a Skipped number puts the number with all its Listings back in the Inbox; Undo on a done Link-only Listing puts it back under No WhatsApp number.
-- AC-5: Delete selected on Checked removes the selected done Link-only Listings and every Listing of the selected Skipped numbers; the skip stays, and their Source items stay seen, so no later Curation turns them into Listings or classifies them again.
+- AC-5: Delete selected on Checked removes the selected done Link-only Listings and every Listing of the selected Skipped numbers; the skip stays, and their Source items stay seen, so no later Curation turns them into Listings or classifies them again; it refuses a number that is a Contact.
 - AC-6: Telegram `/inbox` counts leave out Skipped numbers and done Link-only Listings.
+- AC-13: The dashboard refuses a form post sent from another site.
 
 ### Cheaper runs
 - AC-7: `curation.max_age` in `config.json` is a duration, `72h` by default; a missing, zero, or negative value refuses to start.
-- AC-8: A Curation asks each Facebook group only for posts newer than the later of that group's last fetch and `max_age` ago.
-- AC-9: A group's last fetch advances only when its posts were all taken or skipped as seen; a fetch that fails, or that the Source's limit cut short, leaves it where it was.
+- AC-8: A Curation asks each Facebook group only for posts newer than the later of an hour before that group's last fetch and `max_age` ago; each group, the first included, keeps its last fetch under its URL.
+- AC-9: A group's last fetch advances only when its posts were all taken or skipped as seen; a fetch that fails, returns only errors, or that the Source's limit cut short, leaves it where it was.
 - AC-10: A post older than `max_age`, from any Source, never reaches the classifier and is not recorded as seen; a post without a readable date counts as new.
 
 ### Navigation
