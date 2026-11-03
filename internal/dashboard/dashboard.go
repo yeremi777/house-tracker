@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yeremi777/house-tracker/internal/tracker"
@@ -80,6 +81,23 @@ func Listen(addr string) (net.Listener, error) {
 		return nil, fmt.Errorf("dashboard address %q must be a loopback or private IP such as 127.0.0.1 or a VPN IP", addr)
 	}
 	return net.Listen("tcp", addr)
+}
+
+// ListenWhenUp binds addr as Listen does, retrying while no interface has the address yet, such as a VPN IP while the VPN is off.
+func ListenWhenUp(ctx context.Context, addr string, retry time.Duration) (net.Listener, error) {
+	ticker := time.NewTicker(retry)
+	defer ticker.Stop()
+	for {
+		l, err := Listen(addr)
+		if !errors.Is(err, syscall.EADDRNOTAVAIL) {
+			return l, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // Where names who can open the dashboard at addr: the local machine for a loopback address, VPN devices otherwise.

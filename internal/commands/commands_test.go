@@ -176,6 +176,10 @@ func TestDashboardAndHelp(t *testing.T) {
 	if got := answer(t, c, "/dashboard"); got != want {
 		t.Errorf("/dashboard = %q, want %q", got, want)
 	}
+	c.ShowDashboardLink(commands.DashboardLink{Where: "other devices over the VPN", URL: "http://10.10.0.40:8080"})
+	if got := answer(t, c, "/dashboard"); got != want+"\n• On other devices over the VPN: http://10.10.0.40:8080" {
+		t.Errorf("/dashboard after a link came up = %q", got)
+	}
 	for _, text := range []string{"/help", "/start", "/unknown", "halo", "", "   "} {
 		if got := answer(t, c, text); !strings.Contains(got, "/waiting") || !strings.Contains(got, "/inbox") {
 			t.Errorf("%q = %q, want the command list", text, got)

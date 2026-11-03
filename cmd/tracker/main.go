@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -32,6 +33,8 @@ const usage = `usage:
 
 run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, SCRAPER_TOKEN with LLM_API_KEY for the facebook and
 threads sources, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
+
+const dashboardRetry = 30 * time.Second
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to the settings file")
@@ -143,24 +146,50 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	}
 	site := &http.Server{Handler: pages, ReadHeaderTimeout: 10 * time.Second}
 	defer site.Close()
-	var links []commands.DashboardLink
-	for _, addr := range cfg.Dashboard.Addresses {
-		listener, err := dashboard.Listen(addr)
-		if err != nil {
-			return err
-		}
+	serve := func(listener net.Listener) commands.DashboardLink {
 		go func() {
 			if err := site.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-				log.Printf("dashboard on %s stopped: %v", addr, err)
+				log.Printf("dashboard on %s stopped: %v", listener.Addr(), err)
 			}
 		}()
 		link := commands.DashboardLink{Where: dashboard.Where(listener.Addr()), URL: "http://" + listener.Addr().String()}
 		log.Printf("dashboard on %s: %s", link.Where, link.URL)
-		links = append(links, link)
+		return link
+	}
+	var (
+		links []commands.DashboardLink
+		down  []string
+	)
+	for _, addr := range cfg.Dashboard.Addresses {
+		listener, err := dashboard.Listen(addr)
+		switch {
+		case errors.Is(err, syscall.EADDRNOTAVAIL):
+			log.Printf("dashboard on %s waits for that address to come up, such as when the VPN connects", addr)
+			down = append(down, addr)
+		case err != nil:
+			return err
+		default:
+			links = append(links, serve(listener))
+		}
+	}
+	if len(links) == 0 {
+		return fmt.Errorf("none of the dashboard addresses %v is up; add 127.0.0.1 to dashboard.addresses", cfg.Dashboard.Addresses)
 	}
 	answers, err := commands.New(tr, cfg.Dashboard.Budget, links, curator)
 	if err != nil {
 		return err
+	}
+	for _, addr := range down {
+		go func() {
+			listener, err := dashboard.ListenWhenUp(ctx, addr, dashboardRetry)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Printf("dashboard on %s: %v", addr, err)
+				}
+				return
+			}
+			answers.ShowDashboardLink(serve(listener))
+		}()
 	}
 	menu := make([]telegram.Command, 0, len(answers.Menu()))
 	for _, m := range answers.Menu() {
