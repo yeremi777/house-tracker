@@ -41,7 +41,7 @@ A post by someone looking for a rental, never a Listing.
 _Avoid_: request post
 
 **Inbox**:
-The Contacts found by Searches that wait for the operator's approval.
+The Contacts found by Curations that wait for the operator's approval.
 _Avoid_: review queue, candidates
 
 **Queue**:

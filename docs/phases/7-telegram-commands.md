@@ -1,20 +1,24 @@
 # Phase 7: Telegram commands
 
-Check the tracker from Telegram when you are away from the dashboard.
+The Telegram bot shows the tracker's state when you are away from the dashboard.
 
-## Commands
+## What it does
 
 | Command | Answer |
 |---|---|
-| `/waiting` | Owners waiting for your reply, with a WhatsApp link for each |
+| `/waiting` | The Contacts Waiting on you, with a WhatsApp link for each |
 | `/chats` | Your latest Contacts and their state |
-| `/inbox` | How many listings wait in each Inbox section, the cheapest in budget, and the ones without WhatsApp, with post links |
+| `/inbox` | The count in each Inbox section, and up to 5 in-budget and 5 Link-only Listings with their post links |
 | `/dashboard` | The dashboard link |
 | `/help` | The command list |
 
 ## Rules
 
 - The bot answers only the chat in `TELEGRAM_CHAT_ID`, and ignores every other chat.
-- It answers only while `./tracker run` runs.
-- The dashboard link opens only on the laptop that runs the tracker, such as in Telegram Desktop there. On your phone, use the commands.
-- The command menu shows in Telegram's `/` menu after the first run.
+- It answers only while `./tracker run` runs. Commands sent while it is off get their answers at the next start.
+- `/inbox` uses the Budget in `config.json`.
+- The dashboard link opens only on the laptop that runs the tracker. On your phone, use the commands.
+
+## Use
+
+Send `/help` to the bot while `./tracker run` runs. The commands also show in Telegram's `/` menu after the first run.

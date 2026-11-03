@@ -1,16 +1,25 @@
 # Phase 3: Curation
 
-How each run collects new posts from the Sources.
+Each run reads the newest posts from every Source and reads each post only once.
 
 ## What it does
 
-- Each `./tracker run` starts with a Curation of every Source that is on, in the order Facebook, Threads, Google Maps.
-- It takes the newest posts first.
-- It remembers every post it has read, by the Source's own post id, and never reads a post twice. So a paid post is never paid for again.
-- The same number found on two Sources is one entry in the Inbox, with both listings.
+- Starts every `./tracker run` with a Curation of each Source that is on, in the order Facebook, Threads, Google Maps.
+- Takes the newest posts first.
+- Remembers each post by its Source's post id, so a post is never classified or listed twice.
+- Shows a number found on two Sources as one Inbox entry with both Listings.
 
 ## Rules
 
-- `curation.limits` in `config.json` sets how many new posts each Source reads per run. A run stops reading a Source when it reaches its limit in new posts, or after it has fetched five times the limit.
-- `--limit` overrides it for one run: `./tracker run --limit fb=10,threads=10`.
-- A Source without its key or settings is off, and the run log says why.
+- Facebook and Threads fetch, and bill, their newest posts on every run. Posts already read are skipped after the fetch.
+- A run stops reading a Source when it has its limit of new posts, or when it has fetched five times the limit.
+- A Source without its key is off, and the run log says why.
+- A Source with wrong settings, such as an empty area list, stops the run with an error.
+
+## Use
+
+`curation.limits` in `config.json` sets the new posts per run for each Source. `--limit` overrides it for one run:
+
+```sh
+./tracker run --limit fb=10,threads=10
+```

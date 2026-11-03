@@ -1,23 +1,24 @@
 # Phase 2: Inbox and dashboard
 
-A local web page where you choose which owners get an Opener.
+A local web page where you choose which Contacts get an Opener.
 
 ## What it does
 
-- **Inbox**: listings that wait for your approval, in three sections:
-  - **In budget**: the cheapest listing of each number is at or under your budget.
-  - **Price unknown**: the post gives no monthly price.
-  - **No WhatsApp number**: follow these up yourself through the post link, then press **Done**.
-- **Queue selected** moves the checked numbers to the Queue. The tracker sends their Openers under the Phase 1 rules.
-- **Add listing**: a form for a number you found yourself, such as on a "terima kost" sign.
-- **Conversations**: every Contact, with the ones waiting on you first. Each page shows the listings with their post links, the messages, and the locations, and updates live.
+- **Inbox**: Listings that wait for your approval, in three sections.
+  - **In budget**: the number has a Listing at or under the Budget.
+  - **Price unknown**: the number has no Listing in the Budget and at least one without a price.
+  - **No WhatsApp number**: Link-only Listings. Follow them up through the post link, then press **Done**.
+- **Queue selected** moves the checked numbers to the Queue.
+- **Add listing** adds a number you found yourself, such as on a "terima kost" sign, to the Inbox.
+- **Conversations** lists every Contact, with the ones Waiting on you first. Each page shows the Listings with their post links, the messages, and the locations. It updates live.
 
 ## Rules
 
+- A number whose every Listing costs more than the Budget does not show.
+- Changing the Budget on the page changes the Inbox at once. Nothing is fetched again.
+- The Queue keeps its Contacts when the tracker stops. They get their Openers after the next start.
 - The dashboard listens on `127.0.0.1` only. It opens on the laptop that runs the tracker, nowhere else.
-- Changing the budget on the page changes the Inbox at once. Nothing is fetched again.
-- Approved numbers stay in the Queue when the tracker stops and are sent after the next start.
 
 ## Use
 
-Open `http://127.0.0.1:8080` while `./tracker run` runs. Settings: `dashboard` in `config.json` (address and default budget).
+Open `http://127.0.0.1:8080` while `./tracker run` runs. Settings: `dashboard` in `config.json` (address and default Budget).
