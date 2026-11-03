@@ -46,7 +46,7 @@ var menu = []MenuItem{
 	{"waiting", "Owners waiting for your reply"},
 	{"chats", "Latest contacts and their state"},
 	{"inbox", "Listings waiting for approval, with a Queue button per number and post links"},
-	{"curation", "Source switches, Curate now, and the last curation; /curation <source> on|off changes one"},
+	{"curation", "Source switches and Curate now"},
 	{"add", "Add a listing you found yourself, step by step"},
 	{"dashboard", "Dashboard links for the local machine and the VPN"},
 	{"help", "List the commands"},
@@ -81,13 +81,9 @@ func (c *Commands) Menu() []MenuItem { return menu }
 func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var (
-		command string
-		args    []string
-	)
+	var command string
 	if fields := strings.Fields(text); len(fields) > 0 {
 		command, _, _ = strings.Cut(fields[0], "@")
-		args = fields[1:]
 	}
 	if c.form != nil && !strings.HasPrefix(command, "/") {
 		return c.fill(strings.TrimSpace(text))
@@ -97,7 +93,7 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 		c.form = &addForm{id: c.formSeq, step: stepNumber}
 		return c.form.prompt("")
 	}
-	reply := c.answer(ctx, command, args)
+	reply := c.answer(ctx, command)
 	if c.form != nil {
 		c.form = nil
 		reply.Text = "Add listing cancelled.\n\n" + reply.Text
@@ -105,7 +101,7 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 	return reply
 }
 
-func (c *Commands) answer(ctx context.Context, command string, args []string) telegram.Reply {
+func (c *Commands) answer(ctx context.Context, command string) telegram.Reply {
 	var (
 		reply string
 		err   error
@@ -122,14 +118,11 @@ func (c *Commands) answer(ctx context.Context, command string, args []string) te
 		}
 		return panel
 	case "/curation":
-		if len(args) == 0 {
-			panel, err := c.curationPanel(ctx)
-			if err != nil {
-				return telegram.Reply{Text: "That failed: " + err.Error()}
-			}
-			return panel
+		panel, err := c.curationPanel(ctx)
+		if err != nil {
+			return telegram.Reply{Text: "That failed: " + err.Error()}
 		}
-		reply = c.switchSource(ctx, args)
+		return panel
 	case "/dashboard":
 		reply = "Dashboard" + c.dashboardLinks()
 	default:
@@ -266,22 +259,6 @@ func rupiah(n int64) string {
 		b.WriteRune(ch)
 	}
 	return b.String()
-}
-
-const curationUsage = "Use /curation <source> on|off, such as /curation facebook on."
-
-// switchSource changes one switch from a typed /curation <source> on|off.
-func (c *Commands) switchSource(ctx context.Context, args []string) string {
-	if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
-		return curationUsage
-	}
-	if err := c.curator.Switch(ctx, args[0], args[1] == "on"); err != nil {
-		if errors.Is(err, tracker.ErrUnknownSource) {
-			return curationUsage
-		}
-		return err.Error()
-	}
-	return fmt.Sprintf("%s is %s. Send /curation and press Curate now to run a curation.", args[0], args[1])
 }
 
 // Press answers a tap on a button under a reply with that reply as it now is, below what the tap did.

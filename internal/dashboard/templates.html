@@ -264,7 +264,7 @@ liveChanges(() => document.getElementById("live").classList.add("show"));
   {{end}}
   </div>
   </section>
-  <form method="post" action="/curation/run" class="actions"><button type="submit">Curate now</button><p class="muted">Only a Curation spends Apify credit and classifier quota.</p></form>
+  <form method="post" action="/curation/run" class="actions"><button type="submit">Curate now</button><p class="muted">Only a Curation spends scraping credit and classifier quota.</p></form>
   <section id="status"><h2>Last curation</h2>
   {{if not .HasLast}}<p class="muted">No curation since the tracker started.</p>
   {{else}}

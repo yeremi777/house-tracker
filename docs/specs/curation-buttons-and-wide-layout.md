@@ -15,7 +15,7 @@ The operator changes Source switches and starts a Curation from Telegram by pres
 - AC-2: Pressing a switch button sets that Source to the state the button names and rewrites the same message to show the switches and buttons as they now are; pressing a button whose target already holds still rewrites the message without an error.
 - AC-3: Pressing `Curate now` rewrites the message with whether the Curation started or was refused, above the switches and buttons.
 - AC-4: A button press from any chat other than the configured one is ignored.
-- AC-5: Typed `/curation <source> on|off` works as before; `/curate` is gone from the menu, because `Curate now` is a button under `/curation`.
+- AC-5: Source switches and Curate now are buttons under `/curation` only; `/curation` with words after it shows the same panel, and `/curate` is gone.
 
 ### Dashboard
 - AC-6: The brand "House Tracker" on every page links to the Inbox.
