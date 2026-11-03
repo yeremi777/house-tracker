@@ -15,6 +15,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/yeremi777/house-tracker/internal/commands"
 	"github.com/yeremi777/house-tracker/internal/dashboard"
 	"github.com/yeremi777/house-tracker/internal/llm"
 	"github.com/yeremi777/house-tracker/internal/places"
@@ -148,7 +149,19 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 		}
 	}()
 	defer site.Close()
-	log.Printf("dashboard at http://%s", listener.Addr())
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	dashboardURL := "http://" + listener.Addr().String()
+	log.Printf("dashboard at %s", dashboardURL)
+	answers, err := commands.New(tr, cfg.Dashboard.Budget, dashboardURL)
+	if err != nil {
+		return err
+	}
+	menu := make([]telegram.Command, 0, len(answers.Menu()))
+	for _, m := range answers.Menu() {
+		menu = append(menu, telegram.Command{Name: m.Command, Description: m.Description})
+	}
+	go bot.Listen(ctx, menu, answers.Answer)
 	curate(ctx, tr, sources, limits, classifier)
 	wa, err := whatsapp.Open(ctx, db)
 	if err != nil {
@@ -158,8 +171,6 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	err = wa.Run(ctx, tr, runner, func() {
 		log.Print("connected to whatsapp; Ctrl+C stops the tracker")
 		go sendLoop(ctx, runner, policy.PollInterval)

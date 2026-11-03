@@ -7,17 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
-// Bot sends alerts to one Telegram chat.
+// Bot sends alerts to one Telegram chat and answers commands from that chat only.
 type Bot struct {
-	endpoint string
-	chatID   string
-	client   *http.Client
+	api    string
+	chatID string
+	client *http.Client
+	poller *http.Client
 }
+
+// pollSeconds is how long Telegram holds a getUpdates request open while no message arrives.
+const pollSeconds = 25
 
 func New(baseURL, token, chatID string) (*Bot, error) {
 	if token == "" {
@@ -27,40 +33,109 @@ func New(baseURL, token, chatID string) (*Bot, error) {
 		return nil, errors.New("telegram chat id is required")
 	}
 	return &Bot{
-		endpoint: baseURL + "/bot" + token + "/sendMessage",
-		chatID:   chatID,
-		client:   &http.Client{Timeout: 15 * time.Second},
+		api:    baseURL + "/bot" + token + "/",
+		chatID: chatID,
+		client: &http.Client{Timeout: 15 * time.Second},
+		poller: &http.Client{Timeout: (pollSeconds + 15) * time.Second},
 	}, nil
 }
 
 // Notify sends text as plain text, so names and replies need no escaping.
 func (b *Bot) Notify(ctx context.Context, text string) error {
-	body, err := json.Marshal(map[string]string{"chat_id": b.chatID, "text": text})
-	if err != nil {
-		return err
+	_, err := b.call(ctx, b.client, "sendMessage", map[string]any{"chat_id": b.chatID, "text": text})
+	return err
+}
+
+// Command is one entry of the bot's command menu.
+type Command struct {
+	Name, Description string
+}
+
+type update struct {
+	UpdateID int64 `json:"update_id"`
+	Message  *struct {
+		Chat struct {
+			ID int64 `json:"id"`
+		} `json:"chat"`
+		Text string `json:"text"`
+	} `json:"message"`
+}
+
+// Listen sets the command menu, then answers each message from the operator's chat with answer until ctx ends.
+// Messages from any other chat are skipped unanswered; a failed poll is logged and retried.
+func (b *Bot) Listen(ctx context.Context, menu []Command, answer func(ctx context.Context, text string) string) error {
+	commands := make([]map[string]string, len(menu))
+	for i, c := range menu {
+		commands[i] = map[string]string{"command": c.Name, "description": c.Description}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.endpoint, bytes.NewReader(body))
+	if _, err := b.call(ctx, b.client, "setMyCommands", map[string]any{"commands": commands}); err != nil && ctx.Err() == nil {
+		log.Printf("set the telegram command menu: %v", err)
+	}
+	var offset int64
+	for ctx.Err() == nil {
+		payload, err := b.call(ctx, b.poller, "getUpdates", map[string]any{"offset": offset, "timeout": pollSeconds, "allowed_updates": []string{"message"}})
+		if err != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			log.Printf("read telegram commands: %v", err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Second):
+			}
+			continue
+		}
+		var got struct {
+			Result []update `json:"result"`
+		}
+		if err := json.Unmarshal(payload, &got); err != nil {
+			log.Printf("read telegram commands: %v", err)
+			continue
+		}
+		for _, u := range got.Result {
+			offset = u.UpdateID + 1
+			if u.Message == nil || strconv.FormatInt(u.Message.Chat.ID, 10) != b.chatID {
+				continue
+			}
+			if err := b.Notify(ctx, answer(ctx, u.Message.Text)); err != nil {
+				log.Printf("answer telegram command: %v", err)
+			}
+		}
+	}
+	return nil
+}
+
+// call posts body to a Bot API method and returns the response; errors never carry the token.
+func (b *Bot) call(ctx context.Context, client *http.Client, method string, body map[string]any) ([]byte, error) {
+	raw, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.api+method, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := b.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err
 		}
-		return fmt.Errorf("telegram sendMessage: %w", err)
+		return nil, fmt.Errorf("telegram %s: %w", method, err)
 	}
 	defer resp.Body.Close()
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("telegram %s: %w", method, err)
+	}
 	if resp.StatusCode == http.StatusOK {
-		return nil
+		return payload, nil
 	}
 	var failure struct {
 		Description string `json:"description"`
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if json.Unmarshal(raw, &failure) != nil || failure.Description == "" {
-		failure.Description = string(raw)
+	if json.Unmarshal(payload, &failure) != nil || failure.Description == "" {
+		failure.Description = string(payload)
 	}
-	return fmt.Errorf("telegram sendMessage: %d %s", resp.StatusCode, failure.Description)
+	return nil, fmt.Errorf("telegram %s: %d %s", method, resp.StatusCode, failure.Description)
 }
