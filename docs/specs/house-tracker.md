@@ -17,7 +17,8 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 1. **WhatsApp core**: `tracker pair`, `tracker send <phone> <kost|kontrakan>`, and `tracker run` link the account, send a rate-limited Opener, record every message in SQLite, and alert on Telegram; ends when AC-1 to AC-12 pass and the demo works against a second phone.
 2. **Inbox and dashboard**: a manual Source, the Inbox with Budget filter, the persistent Queue, and live conversation views; ends when AC-13 to AC-18 pass.
 3. **Curation and Google Maps**: Source items, skip-seen, per-Source limits with the depth ceiling, and the Places Source; ends when AC-19 to AC-23 pass.
-4. **Extraction and social Sources**: regex phones, batched LLM classification, the Apify Facebook and Threads Sources; ends when AC-24 to AC-31 pass.
+4. **Extraction and Facebook**: regex phones, batched LLM classification, and the Apify Facebook Source; ends when AC-24 to AC-30 pass.
+5. **Threads**: the Apify Threads Source, built against an actor whose output a test run with the operator's token confirmed; ends when AC-31 passes.
 
 ## Acceptance criteria
 
@@ -57,7 +58,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-27: A Seeker post or `other` post never reaches the Inbox.
 - AC-28: An LLM response that is not valid JSON for the schema, or an HTTP 429 or other error, marks the affected posts `unclassified` and shows them in the Inbox with their raw text.
 - AC-29: A daily or weekly price is stored as unknown price.
-- AC-30: The Apify Facebook Source reads posts from the configured public group URLs, keyed by Facebook post id.
+- AC-30: The Apify Facebook Source reads the newest posts of each configured public group in one actor run per Curation, keyed by Facebook post id, and never pages past them, so each run costs at most the configured posts per group.
 - AC-31: The Apify Threads Source reads posts for the configured keywords, keyed by Threads post id.
 
 ## Verification
