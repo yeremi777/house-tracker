@@ -61,7 +61,10 @@ func setup(t *testing.T) (*tracker.Tracker, *tracker.Runner, *commands.Commands)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := commands.New(tr, 1_300_000, "http://127.0.0.1:8080")
+	c, err := commands.New(tr, 1_300_000, []commands.DashboardLink{
+		{Where: "the local machine", URL: "http://127.0.0.1:8080"},
+		{Where: "other devices over the VPN", URL: "http://10.10.0.39:8080"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +134,7 @@ func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
 		"Inbox at Rp 1.300.000: 1 in budget, 1 price unknown, 1 without WhatsApp",
 		"Rp 1.200.000 · kost · Tebet · +6281211112222 https://facebook.com/a",
 		"Rp 1.100.000 · kost · Kuningan https://threads.com/t/c",
-		"Approve on the dashboard",
+		"Approve on the dashboard:\n• On the local machine: http://127.0.0.1:8080\n• On other devices over the VPN: http://10.10.0.39:8080",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("/inbox misses %q:\n%s", want, got)
@@ -141,8 +144,9 @@ func TestInboxCountsEachSectionAndLinksThePosts(t *testing.T) {
 
 func TestDashboardAndHelp(t *testing.T) {
 	_, _, c := setup(t)
-	if got := answer(t, c, "/dashboard"); !strings.Contains(got, "http://127.0.0.1:8080") || !strings.Contains(got, "laptop") {
-		t.Errorf("/dashboard = %q, want the address and that it opens on the laptop", got)
+	want := "Dashboard\n• On the local machine: http://127.0.0.1:8080\n• On other devices over the VPN: http://10.10.0.39:8080"
+	if got := answer(t, c, "/dashboard"); got != want {
+		t.Errorf("/dashboard = %q, want %q", got, want)
 	}
 	for _, text := range []string{"/help", "/start", "/unknown", "halo", "", "   "} {
 		if got := answer(t, c, text); !strings.Contains(got, "/waiting") || !strings.Contains(got, "/inbox") {

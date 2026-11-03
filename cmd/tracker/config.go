@@ -32,8 +32,8 @@ type config struct {
 		UntilHour int      `json:"until_hour"`
 	} `json:"remind"`
 	Dashboard struct {
-		Address string `json:"address"`
-		Budget  int64  `json:"budget"`
+		Addresses []string `json:"addresses"`
+		Budget    int64    `json:"budget"`
 	} `json:"dashboard"`
 	Curation struct {
 		Limits map[string]int `json:"limits"`

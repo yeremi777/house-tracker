@@ -9,7 +9,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - No message from the service other than the Opener: no follow-ups, no auto-replies, no read receipts.
 - No Opener without the operator's approval in the Inbox.
 - No scheduler or background daemon: nothing runs while the operator has not started the service.
-- No dashboard reachable from outside the laptop, and no dashboard login.
+- No dashboard reachable beyond the laptop and its VPN, and no dashboard login.
 - No second language in the codebase; Go only.
 - No paid LLM required; the default configuration runs on a free tier.
 
@@ -41,7 +41,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - AC-39: After each Curation, every known chat whose number has a Listing becomes a Contact reached by you, and a Listing added by hand for a known chat makes it one at once; the conversation list and `/chats` mark these Contacts "by you".
 
 ### Inbox and dashboard
-- AC-13: The dashboard listens on `127.0.0.1` only.
+- AC-13: The dashboard listens on a loopback or private IP only, such as the VPN IP; never on all interfaces or a public IP.
 - AC-14: The manual Source creates a Contact and Listing from a phone number, house type, optional price, and note.
 - AC-15: The Inbox lists Contacts not yet queued, with Listings at or under the Budget first, unknown-price Listings in their own section, and over-Budget Listings hidden; a price range counts as its lower end.
 - AC-16: Changing the Budget changes which Contacts the Inbox shows without a new Curation.
@@ -72,7 +72,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 ### Telegram commands
 - AC-34: While `tracker run` runs, the Telegram bot answers `/waiting`, `/chats`, `/inbox`, `/dashboard`, and `/help` from the configured chat only, ignores every other chat, and sets these commands as its menu.
 - AC-35: `/waiting` lists the Contacts Waiting on you with a `wa.me` link each; `/chats` lists the latest Contacts with their state; `/inbox` gives the count of each Inbox section and the in-budget and link-only Listings with their post links.
-- AC-36: `/dashboard` answers with the dashboard address and says that it opens only on the laptop that runs the tracker; any other text gets the command list.
+- AC-36: `/dashboard` lists each dashboard address on its own line with who can open it, the local machine or other devices over the VPN; any other text gets the command list.
 
 ### Google Maps
 - AC-22: The Places Source turns a Text Search for each configured area and house type into Listings with the place's phone number and Maps link, keyed by `place_id`.

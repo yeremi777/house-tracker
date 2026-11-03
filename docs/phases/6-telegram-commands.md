@@ -9,7 +9,7 @@ The Telegram bot shows the tracker's state when you are away from the dashboard.
 | `/waiting` | The Contacts Waiting on you, with a WhatsApp link for each |
 | `/chats` | Your latest Contacts and their state |
 | `/inbox` | The count in each Inbox section, and up to 5 in-budget and 5 Link-only Listings with their post links |
-| `/dashboard` | The dashboard link |
+| `/dashboard` | The dashboard links, for the local machine and for the VPN |
 | `/help` | The command list |
 
 ## Rules

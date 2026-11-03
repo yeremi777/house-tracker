@@ -17,11 +17,17 @@ type MenuItem struct {
 	Description string
 }
 
+// DashboardLink is one address of the dashboard and who can open it, such as "the local machine".
+type DashboardLink struct {
+	Where string
+	URL   string
+}
+
 // Commands answers the operator's chat commands from the tracker.
 type Commands struct {
-	tracker      *tracker.Tracker
-	budget       int64
-	dashboardURL string
+	tracker   *tracker.Tracker
+	budget    int64
+	dashboard []DashboardLink
 }
 
 const shown = 5
@@ -32,15 +38,27 @@ var menu = []MenuItem{
 	{"waiting", "Owners waiting for your reply"},
 	{"chats", "Latest contacts and their state"},
 	{"inbox", "Listings waiting for approval, with post links"},
-	{"dashboard", "Dashboard link (opens on the laptop)"},
+	{"dashboard", "Dashboard links for the local machine and the VPN"},
 	{"help", "List the commands"},
 }
 
-func New(tr *tracker.Tracker, budget int64, dashboardURL string) (*Commands, error) {
+func New(tr *tracker.Tracker, budget int64, dashboard []DashboardLink) (*Commands, error) {
 	if budget <= 0 {
 		return nil, errors.New("commands budget must be positive")
 	}
-	return &Commands{tracker: tr, budget: budget, dashboardURL: dashboardURL}, nil
+	if len(dashboard) == 0 {
+		return nil, errors.New("commands need at least one dashboard link")
+	}
+	return &Commands{tracker: tr, budget: budget, dashboard: dashboard}, nil
+}
+
+// dashboardLinks lists each dashboard address on its own line with who can open it.
+func (c *Commands) dashboardLinks() string {
+	var b strings.Builder
+	for _, l := range c.dashboard {
+		fmt.Fprintf(&b, "\n• On %s: %s", l.Where, l.URL)
+	}
+	return b.String()
 }
 
 func (c *Commands) Menu() []MenuItem { return menu }
@@ -63,7 +81,7 @@ func (c *Commands) Answer(ctx context.Context, text string) string {
 	case "/inbox":
 		reply, err = c.inbox(ctx)
 	case "/dashboard":
-		reply = "Dashboard: " + c.dashboardURL + "\nIt opens only on the laptop running the tracker."
+		reply = "Dashboard" + c.dashboardLinks()
 	default:
 		reply = help()
 	}
@@ -135,7 +153,7 @@ func (c *Commands) inbox(ctx context.Context) (string, error) {
 			fmt.Fprintf(&b, "\n- %s", line(l, ""))
 		}
 	}
-	fmt.Fprintf(&b, "\n\nApprove on the dashboard: %s", c.dashboardURL)
+	b.WriteString("\n\nApprove on the dashboard:" + c.dashboardLinks())
 	return b.String(), nil
 }
 
