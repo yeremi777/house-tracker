@@ -48,6 +48,7 @@ func New(tr *tracker.Tracker, budget int64) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", d.inbox)
 	mux.HandleFunc("POST /approve", d.approve)
+	mux.HandleFunc("POST /link-only/{id}/done", d.markDone)
 	mux.HandleFunc("GET /listings/new", d.newListing)
 	mux.HandleFunc("POST /listings", d.addListing)
 	mux.HandleFunc("GET /conversations", d.conversations)
@@ -139,6 +140,23 @@ func (d *dashboard) approve(w http.ResponseWriter, r *http.Request) {
 	if len(problems) > 0 {
 		d.showInbox(w, r, budget, problems)
 		return
+	}
+	http.Redirect(w, r, "/?budget="+strconv.FormatInt(budget, 10), http.StatusSeeOther)
+}
+
+func (d *dashboard) markDone(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "unknown listing", http.StatusNotFound)
+		return
+	}
+	if err := d.tracker.MarkDone(r.Context(), id); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	budget := d.budget
+	if b, err := strconv.ParseInt(r.FormValue("budget"), 10, 64); err == nil && b > 0 {
+		budget = b
 	}
 	http.Redirect(w, r, "/?budget="+strconv.FormatInt(budget, 10), http.StatusSeeOther)
 }

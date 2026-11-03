@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -233,4 +234,68 @@ func (notifier) Notify(context.Context, string) error { return nil }
 func policy() tracker.Policy {
 	return tracker.Policy{DailyCap: 20, GapMin: time.Minute, GapMax: 3 * time.Minute, SendFrom: 8, SendUntil: 20,
 		RemindEvery: 30 * time.Minute, RemindFrom: 8, RemindUntil: 21, PollInterval: 30 * time.Second}
+}
+
+func linkOnly(t *testing.T, tr *tracker.Tracker, id, text string, price *tracker.Price) {
+	t.Helper()
+	src := &oneItem{item: tracker.SourceItem{ID: id, Post: &tracker.Post{Text: text, URL: "https://threads.com/t/" + id, HouseType: tracker.Kost}}}
+	c := classifyAs{tracker.Classification{Kind: tracker.KindOffer, Price: price, Area: "Kuningan"}}
+	if _, err := tr.Curate(context.Background(), src, 5, c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type oneItem struct{ item tracker.SourceItem }
+
+func (o *oneItem) Name() string { return "threads" }
+func (o *oneItem) Page(context.Context, string) ([]tracker.SourceItem, string, error) {
+	return []tracker.SourceItem{o.item}, "", nil
+}
+
+type classifyAs struct{ c tracker.Classification }
+
+func (a classifyAs) Classify(_ context.Context, posts []tracker.PostToClassify) ([]tracker.Classification, error) {
+	out := make([]tracker.Classification, len(posts))
+	for i := range out {
+		out[i] = a.c
+	}
+	return out, nil
+}
+
+func TestInboxListsLinkOnlyListingsWithTheirPostUntilDone(t *testing.T) {
+	tr, srv := setup(t)
+	linkOnly(t, tr, "abc", "kosan kuningan 1,2jt dm ya", &tracker.Price{Min: 1_200_000})
+
+	page := get(t, srv, "/")
+	links := section(page, "link-only")
+	if !strings.Contains(links, `href="https://threads.com/t/abc"`) || !strings.Contains(links, "Rp 1.200.000") || !strings.Contains(links, "Kuningan") {
+		t.Fatalf("link-only section misses the post:\n%s", links)
+	}
+	id := regexp.MustCompile(`action="/link-only/(\d+)/done"`).FindStringSubmatch(links)
+	if id == nil {
+		t.Fatalf("no done form in:\n%s", links)
+	}
+
+	if resp := post(t, srv, "/link-only/"+id[1]+"/done", url.Values{"budget": {"1300000"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST done = %d, want 303", resp.StatusCode)
+	}
+	if strings.Contains(get(t, srv, "/"), "threads.com/t/abc") {
+		t.Error("the listing still shows after done")
+	}
+}
+
+func TestListingsShowTheirPostLink(t *testing.T) {
+	tr, srv := setup(t)
+	src := &oneItem{item: tracker.SourceItem{ID: "p1", Post: &tracker.Post{Text: "kost tebet WA 0812 3456 7890", URL: "https://facebook.com/groups/1/posts/p1", HouseType: tracker.Kost}}}
+	if _, err := tr.Curate(context.Background(), src, 5, classifyAs{tracker.Classification{Kind: tracker.KindOffer}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if inbox := section(get(t, srv, "/"), "unknown-price"); !strings.Contains(inbox, `href="https://facebook.com/groups/1/posts/p1"`) {
+		t.Errorf("inbox entry misses the post link:\n%s", inbox)
+	}
+	post(t, srv, "/approve", url.Values{"phone": {"+6281234567890"}})
+	if page := get(t, srv, "/conversations/+6281234567890"); !strings.Contains(page, `href="https://facebook.com/groups/1/posts/p1"`) {
+		t.Errorf("conversation page misses the post link:\n%s", page)
+	}
 }

@@ -70,12 +70,14 @@ new EventSource("/events").addEventListener("change", async () => {
 </script>
 {{end}}
 
+{{define "listing"}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener">open post</a>{{end}}{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</div>{{end}}
+
 {{define "entries"}}{{range .}}
 <div class="card row">
   <input type="checkbox" name="phone" value="{{.Phone}}" id="p{{.Phone}}" aria-label="Approve {{.Phone}}">
   <div class="grow">
     <label for="p{{.Phone}}" class="phone" style="margin:0">{{.Phone}}</label>
-    {{range .Listings}}<div class="listing"><span class="price">{{price .Price}}</span> · {{.HouseType}}{{if .Area}} · {{.Area}}{{end}} · <span class="muted">{{.Source}}, {{when .DiscoveredAt}}</span>{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</div>{{end}}
+    {{range .Listings}}{{template "listing" .}}{{end}}
   </div>
 </div>
 {{else}}<p class="muted">Nothing here.</p>{{end}}{{end}}
@@ -98,6 +100,15 @@ new EventSource("/events").addEventListener("change", async () => {
     <section id="unknown-price"><h2>Price unknown</h2>{{template "entries" .Inbox.UnknownPrice}}</section>
     <div class="actions"><button type="submit">Queue selected</button> <span class="muted">Openers go out 08:00–20:00 WIB under the daily cap.</span></div>
   </form>
+  <section id="link-only"><h2>No WhatsApp number</h2>
+    <p class="muted">Follow these up yourself through the post, then mark them done.</p>
+    {{range .Inbox.LinkOnly}}
+    <div class="card row">
+      <div class="grow">{{template "listing" .Listing}}</div>
+      <form method="post" action="/link-only/{{.ID}}/done"><input type="hidden" name="budget" value="{{$.Budget}}"><button type="submit">Done</button></form>
+    </div>
+    {{else}}<p class="muted">Nothing here.</p>{{end}}
+  </section>
 </main>
 <script>
 new EventSource("/events").addEventListener("change", () => document.getElementById("live").classList.add("show"));
@@ -151,6 +162,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
 <main>
   <h1>{{if .Name}}{{.Name}} · {{end}}{{.Phone}}</h1>
   <p><a href="{{waLink .Phone}}">Open in WhatsApp</a></p>
+  {{if .Listings}}<h2>Listings</h2>{{range .Listings}}{{template "listing" .}}{{end}}{{end}}
   {{if .Locations}}<h2>Locations</h2>
   {{range .Locations}}<div><a href="{{mapsLink .}}">{{if .MapsURL}}{{.MapsURL}}{{else}}Shared pin {{.Coordinates.Lat}}, {{.Coordinates.Lng}}{{end}}</a></div>{{end}}{{end}}
   <h2>Messages</h2>
