@@ -202,3 +202,27 @@ func TestCurateNowRefusesWhileOneRunsOrWhenEverySwitchIsOff(t *testing.T) {
 	}
 	tell.next(t)
 }
+
+func TestASourceThatFailsIsCountedAndNamedOnce(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	fb := &fakeSource{name: "facebook", pageSize: 5, items: newest(t, 2, 1)}
+	th := &fakeSource{name: "threads", pageSize: 5, err: errors.New("apify 402: monthly usage hard limit exceeded")}
+	tell := make(told, 2)
+	cur := h.curatorWith(t, fb, th, nil, tell)
+	for _, name := range []string{"facebook", "threads"} {
+		if err := cur.Switch(context.Background(), name, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := cur.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := tell.next(t)
+
+	if !strings.Contains(done, "• threads: 0 fetched, 0 new, 0 listings, 0 link-only, 0 older than 72h; stopped early: apify 402: monthly usage hard limit exceeded") {
+		t.Errorf("summary = %q, want the threads cause once", done)
+	}
+	if last, _ := cur.Last(); last.Troubled() != 1 {
+		t.Errorf("troubled = %d, want 1", last.Troubled())
+	}
+}

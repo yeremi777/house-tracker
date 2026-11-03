@@ -45,6 +45,17 @@ type CurationRun struct {
 	Runs    []SourceRun
 }
 
+// Troubled counts the Sources that stopped early or left posts unclassified.
+func (r CurationRun) Troubled() int {
+	n := 0
+	for _, s := range r.Runs {
+		if s.Stopped != nil || s.ClassifyError != nil {
+			n++
+		}
+	}
+	return n
+}
+
 // Curator runs a Curation of the switched-on Sources when the operator asks, one at a time.
 type Curator struct {
 	ctx        context.Context

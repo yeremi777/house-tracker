@@ -523,7 +523,7 @@ func TestCurationPageSwitchesSourcesAndCuratesNow(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no curation summary within 5s")
 	}
-	if status := section(get(t, srv, "/curation"), "status"); !strings.Contains(status, "facebook: 1 fetched, 1 new, 1 listings") {
+	if status := section(get(t, srv, "/curation"), "status"); !strings.Contains(status, "facebook</span>: 1 fetched, 1 new, 1 listings") {
 		t.Errorf("status misses the facebook run:\n%s", status)
 	}
 	if !strings.Contains(section(get(t, srv, "/"), "in-budget"), "+6281299998888") {

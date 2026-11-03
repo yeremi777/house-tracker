@@ -18,7 +18,7 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display: flex; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
 header strong { font-size: 16px; }
-nav { display: flex; gap: 4px; overflow-x: auto; margin: 0 -8px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -8px; }
 nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 6px 8px; border-radius: 8px; }
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); font-weight: 600; background: var(--bg); }
@@ -44,7 +44,8 @@ h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600
 .tag.waiting { border-color: var(--warn); color: var(--warn); }
 .tag.on { border-color: var(--accent); color: var(--accent); }
 .source { align-items: center; }
-.source .name { font-weight: 600; text-transform: capitalize; }
+.name { text-transform: capitalize; }
+.source .name { font-weight: 600; }
 ul.runs { margin: 8px 0 0; padding-left: 18px; }
 .error { color: var(--warn); }
 form.inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -197,9 +198,10 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   {{else}}
     <div class="card">
       {{if .Last.Running}}<strong>Running since {{clock .Last.Started}}</strong> <span class="muted">for {{range $i, $s := .Last.Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
+      {{else if .Last.Troubled}}<strong class="error">Done, {{.Last.Troubled}} of {{len .Last.Runs}} Sources had a problem</strong> <span class="muted">started {{clock .Last.Started}}</span>
       {{else}}<strong>Done</strong> <span class="muted">started {{clock .Last.Started}}</span>{{end}}
       {{if .Last.Runs}}<ul class="runs">{{range .Last.Runs}}
-        <li>{{.Source}}: {{.Fetched}} fetched, {{.New}} new, {{.Listings}} listings, {{.LinkOnly}} link-only, {{.Old}} too old{{if .ClassifyError}}; classifier failed, {{.Unclassified}} posts wait unclassified{{end}}{{if .Stopped}}; <span class="error">stopped early: {{.Stopped}}</span>{{end}}</li>
+        <li><span class="name">{{.Source}}</span>: {{.Fetched}} fetched, {{.New}} new, {{.Listings}} listings, {{.LinkOnly}} link&#8209;only, {{.Old}} too old{{if .ClassifyError}}; <span class="error">classifier failed, {{.Unclassified}} posts wait unclassified</span>{{end}}{{if .Stopped}}; <span class="error">stopped early: {{.Stopped}}</span>{{end}}</li>
       {{end}}</ul>{{end}}
     </div>
   {{end}}
