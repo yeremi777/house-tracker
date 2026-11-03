@@ -1,16 +1,11 @@
 package apify
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,17 +22,13 @@ type Group struct {
 
 // Facebook reads the newest posts of public groups through the apify/facebook-groups-scraper actor.
 type Facebook struct {
-	endpoint      string
-	token         string
+	actor         actor
 	groups        []Group
 	postsPerGroup int
-	client        *http.Client
 }
 
 func NewFacebook(baseURL, token string, groups []Group, postsPerGroup int) (*Facebook, error) {
 	switch {
-	case token == "":
-		return nil, errors.New("apify token is required")
 	case len(groups) == 0:
 		return nil, errors.New("at least one facebook group is required")
 	case postsPerGroup < 1:
@@ -48,14 +39,11 @@ func NewFacebook(baseURL, token string, groups []Group, postsPerGroup int) (*Fac
 			return nil, fmt.Errorf("facebook group %+v needs a url and a house type", g)
 		}
 	}
-	return &Facebook{
-		endpoint:      baseURL + "/v2/acts/apify~facebook-groups-scraper/run-sync-get-dataset-items",
-		token:         token,
-		groups:        groups,
-		postsPerGroup: postsPerGroup,
-		// Apify ends a synchronous run after 300 seconds; the client waits a little longer for that answer.
-		client: &http.Client{Timeout: 320 * time.Second},
-	}, nil
+	a, err := newActor(baseURL, token, "apify~facebook-groups-scraper")
+	if err != nil {
+		return nil, err
+	}
+	return &Facebook{actor: a, groups: groups, postsPerGroup: postsPerGroup}, nil
 }
 
 func (f *Facebook) Name() string { return "fb" }
@@ -105,46 +93,13 @@ func postedAt(p groupPost) time.Time {
 }
 
 func (f *Facebook) run(ctx context.Context, group Group) ([]groupPost, error) {
-	body, err := json.Marshal(map[string]any{
+	posts, err := runActor[groupPost](ctx, f.actor, map[string]any{
 		"startUrls":    []map[string]string{{"url": group.URL}},
 		"resultsLimit": f.postsPerGroup,
 		"viewOption":   "CHRONOLOGICAL",
 	})
 	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+f.token)
-	resp, err := f.client.Do(req)
-	if err != nil {
-		if urlErr, ok := errors.AsType[*url.Error](err); ok {
-			err = urlErr.Err
-		}
 		return nil, fmt.Errorf("fb group %s: %w", group.URL, err)
-	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-	if err != nil {
-		return nil, fmt.Errorf("fb group %s: %w", group.URL, err)
-	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		var failure struct {
-			Error struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		if json.Unmarshal(payload, &failure) != nil || failure.Error.Message == "" {
-			failure.Error.Message = string(payload)
-		}
-		return nil, fmt.Errorf("fb group %s: apify %d %s", group.URL, resp.StatusCode, failure.Error.Message)
-	}
-	var posts []groupPost
-	if err := json.Unmarshal(payload, &posts); err != nil {
-		return nil, fmt.Errorf("fb group %s: read apify items: %w", group.URL, err)
 	}
 	return posts, nil
 }
