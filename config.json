@@ -28,8 +28,12 @@
     }
   },
   "facebook": {
-    "groups": [],
-    "posts_per_group": 30
+    "groups": [
+      {"url": "https://www.facebook.com/groups/1115221459440605", "house_type": "kost"},
+      {"url": "https://www.facebook.com/groups/217816678089235", "house_type": "kost"},
+      {"url": "https://www.facebook.com/groups/440638535047205", "house_type": "kontrakan"}
+    ],
+    "posts_per_group": 10
   },
   "llm": {
     "base_url": "https://openrouter.ai/api/v1",

@@ -90,8 +90,8 @@ func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Curation.Limits["fb"] != 30 || cfg.Facebook.PostsPerGroup != 30 {
-		t.Errorf("facebook = %+v with limit %d, want 30 posts per group and a limit of 30", cfg.Facebook, cfg.Curation.Limits["fb"])
+	if cfg.Curation.Limits["fb"] != 30 || cfg.Facebook.PostsPerGroup != 10 || len(cfg.Facebook.Groups) != 3 {
+		t.Errorf("facebook = %+v with limit %d, want 3 groups at 10 posts each and a limit of 30", cfg.Facebook, cfg.Curation.Limits["fb"])
 	}
 	if cfg.LLM.BaseURL != "https://openrouter.ai/api/v1" || !strings.HasSuffix(cfg.LLM.Model, ":free") {
 		t.Errorf("llm = %+v, want openrouter with a free model", cfg.LLM)
