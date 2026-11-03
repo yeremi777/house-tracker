@@ -21,7 +21,7 @@ One owner's WhatsApp number, which receives at most one Opener.
 _Avoid_: lead, owner, landlord, target
 
 **Source**:
-A place Listings come from: Google Maps, a Facebook group, Threads, or manual entry.
+A place Listings come from: a Facebook group, a Threads keyword search, Google Maps, or manual entry.
 _Avoid_: provider, platform, channel
 
 **Source item**:

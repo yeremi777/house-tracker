@@ -54,7 +54,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 ### Extraction and social Sources
 - AC-24: A post with no text is stored as `no_phone` and never sent to the LLM; a post with text and no phone number is classified like any other post.
 - AC-25: Posts with phone numbers go to the LLM in batches of at most 10, through an OpenAI-compatible `/chat/completions` endpoint whose base URL, key, and model are configuration.
-- AC-26: The LLM result labels each post `offer`, `seeker`, or `other`, and gives house type, monthly price in rupiah (`1.3jt` → `1300000`), area, and, when a post has several numbers, which one is the owner's; apartments, hotels, guest houses, and rooms rented by the hour or night are `other`.
+- AC-26: The LLM result labels each post `offer`, `seeker`, or `other`, and gives house type, monthly price in rupiah (`1.3jt` → `1300000`), area, and, when a post has several numbers, which one is the owner's; apartments, hotels, guest houses, and rooms rented by the hour or night are `other`; a post that does not say kost or kontrakan is read as kost.
 - AC-27: A Seeker post or `other` post never reaches the Inbox.
 - AC-28: An LLM response that is not valid JSON for the schema, or an HTTP 429 or other error, marks the affected posts `unclassified` and shows them in the Inbox with their raw text.
 - AC-29: A daily or weekly price is stored as unknown price.
