@@ -6,6 +6,7 @@
 <title>{{.}} · House Tracker</title>
 <style>
 :root {
+  color-scheme: light dark;
   --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
   --accent: #1f6f5c; --accent-text: #ffffff; --warn: #a3401d; --in: #eef4f1; --out: #f1f1ee;
 }
@@ -51,6 +52,7 @@ button { font: inherit; font-weight: 600; background: var(--accent); color: var(
 button.secondary { background: var(--surface); color: var(--text); border-color: var(--line); }
 button.danger { background: var(--warn); border-color: var(--warn); color: var(--surface); }
 .actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); }
+.actions p { margin: 8px 0 0; font-size: 13px; }
 a { color: var(--accent); }
 .messages { display: flex; flex-direction: column; gap: 8px; }
 .bubble { max-width: 78%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -110,7 +112,7 @@ new EventSource("/events").addEventListener("change", async () => {
     <input type="hidden" name="budget" value="{{.Budget}}">
     <section id="in-budget"><h2>In budget</h2>{{template "entries" .Inbox.InBudget}}</section>
     <section id="unknown-price"><h2>Price unknown</h2>{{template "entries" .Inbox.UnknownPrice}}</section>
-    <div class="actions"><button type="submit">Queue selected</button> <button type="submit" class="secondary" formaction="/skip">Skip selected</button> <span class="muted">Openers go out 08:00–20:00 WIB under the daily cap. Skipped numbers move to Checked.</span></div>
+    <div class="actions"><button type="submit">Queue selected</button> <button type="submit" class="secondary" formaction="/skip">Skip selected</button><p class="muted">Openers go out 08:00–20:00 WIB under the daily cap. Skipped numbers move to Checked.</p></div>
   </form>
   <section id="link-only"><h2>No WhatsApp number</h2>
     <p class="muted">Follow these up yourself through the post, then mark them done.</p>
@@ -157,7 +159,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
     </div>
     {{else}}<p class="muted">Nothing here.</p>{{end}}
     </section>
-    {{if or .Checked.Skipped .Checked.Done}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button> <span class="muted">Deleted posts never come back to the Inbox. A deleted number stays skipped.</span></div>{{end}}
+    {{if or .Checked.Skipped .Checked.Done}}<div class="actions"><button type="submit" class="danger" onclick="return confirm('Delete the selected items for good? This cannot be undone.')">Delete selected</button><p class="muted">Removes the selected numbers and posts for good. This can't be undone, and they never come back to the Inbox.</p></div>{{end}}
   </form>
 </main>
 </body>
