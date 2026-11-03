@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -144,7 +143,7 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	}
 	site := &http.Server{Handler: pages, ReadHeaderTimeout: 10 * time.Second}
 	defer site.Close()
-	var dashboardURLs []string
+	var links []commands.DashboardLink
 	for _, addr := range cfg.Dashboard.Addresses {
 		listener, err := dashboard.Listen(addr)
 		if err != nil {
@@ -155,13 +154,13 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 				log.Printf("dashboard on %s stopped: %v", addr, err)
 			}
 		}()
-		dashboardURLs = append(dashboardURLs, "http://"+listener.Addr().String())
+		link := commands.DashboardLink{Where: dashboard.Where(listener.Addr()), URL: "http://" + listener.Addr().String()}
+		log.Printf("dashboard on %s: %s", link.Where, link.URL)
+		links = append(links, link)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	dashboardURL := strings.Join(dashboardURLs, " or ")
-	log.Printf("dashboard at %s", dashboardURL)
-	answers, err := commands.New(tr, cfg.Dashboard.Budget, dashboardURL)
+	answers, err := commands.New(tr, cfg.Dashboard.Budget, links)
 	if err != nil {
 		return err
 	}
