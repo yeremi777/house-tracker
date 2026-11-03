@@ -1,7 +1,7 @@
 # telegram-queue-and-add
 
 ## Goal
-From Telegram, the operator queues an Inbox number with a confirmed tap under `/inbox` and adds a manual listing through a step-by-step `/add` form, without opening the dashboard.
+From Telegram, the operator queues an Inbox number with a confirmed tap under `/inbox` and adds a Listing by hand through a step-by-step `/add` form, without opening the dashboard.
 
 ## Non-goals
 - No Skip, Done, Undo, Delete, or Budget on Telegram; managing the lists stays on the dashboard.
@@ -19,7 +19,7 @@ From Telegram, the operator queues an Inbox number with a confirmed tap under `/
 ### Add listing
 - AC-5: `/add` asks in four steps for the WhatsApp number, the house type by button, the monthly price or `No price`, and a note or `No note`, then shows the listing with `Add to Inbox` and `Cancel`.
 - AC-6: An answer the step cannot read, such as a number that is not an Indonesian mobile or a price that is not a rupiah amount, says why and asks the same step again.
-- AC-7: `Add to Inbox` adds the manual listing as the dashboard form does and offers `Queue <number>` when the number is in the Inbox; a number already chatted with says it is a Contact reached by you, and one over the Budget says the Inbox hides it.
+- AC-7: `Add to Inbox` adds the Listing by hand as the dashboard's Add listing form does and offers `Queue <number>` when the number is in the Inbox; a number already chatted with says it is a Contact reached by you, and one over the Budget says the Inbox hides it.
 - AC-8: A command sent while the form is open ends the form and runs the command; `Cancel` ends the form; a form button tapped after the form ended says to send `/add` again.
 
 ## Verification

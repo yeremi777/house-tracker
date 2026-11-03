@@ -33,8 +33,9 @@ type Commands struct {
 	budget    int64
 	dashboard []DashboardLink
 
-	mu   sync.Mutex
-	form *addForm
+	mu      sync.Mutex
+	form    *addForm
+	formSeq int
 }
 
 const shown = 5
@@ -44,7 +45,7 @@ var wib = time.FixedZone("WIB", 7*60*60)
 var menu = []MenuItem{
 	{"waiting", "Owners waiting for your reply"},
 	{"chats", "Latest contacts and their state"},
-	{"inbox", "Listings waiting for approval, with post links"},
+	{"inbox", "Listings waiting for approval, with a Queue button per number and post links"},
 	{"curation", "Source switches, Curate now, and the last curation; /curation <source> on|off changes one"},
 	{"add", "Add a listing you found yourself, step by step"},
 	{"dashboard", "Dashboard links for the local machine and the VPN"},
@@ -89,10 +90,11 @@ func (c *Commands) Answer(ctx context.Context, text string) telegram.Reply {
 		args = fields[1:]
 	}
 	if c.form != nil && !strings.HasPrefix(command, "/") {
-		return c.fill(ctx, strings.TrimSpace(text))
+		return c.fill(strings.TrimSpace(text))
 	}
 	if command == "/add" {
-		c.form = &addForm{step: stepNumber}
+		c.formSeq++
+		c.form = &addForm{id: c.formSeq, step: stepNumber}
 		return c.form.prompt("")
 	}
 	reply := c.answer(ctx, command, args)
@@ -302,7 +304,7 @@ func (c *Commands) pressInbox(ctx context.Context, action, raw string) telegram.
 	if err != nil {
 		return telegram.Reply{Text: "That failed: " + err.Error()}
 	}
-	if action == "inbox" || action == "" {
+	if action == "inbox" {
 		return panel
 	}
 	phone, err := tracker.ParsePhone(raw)

@@ -412,23 +412,54 @@ func TestInboxQueuesANumberAfterAskingFirst(t *testing.T) {
 	}
 }
 
+// tap presses the button labelled text under r, or fails when r has none.
+func tap(t *testing.T, c *commands.Commands, r telegram.Reply, text string) telegram.Reply {
+	t.Helper()
+	for _, row := range r.Buttons {
+		for _, b := range row {
+			if b.Text == text {
+				return c.Press(context.Background(), b.Data)
+			}
+		}
+	}
+	t.Fatalf("no %q button under %q", text, r.Text)
+	return telegram.Reply{}
+}
+
+func labels(r telegram.Reply) string {
+	var names []string
+	for _, row := range r.Buttons {
+		for _, b := range row {
+			names = append(names, b.Text)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 func TestAddWalksFourStepsToTheInbox(t *testing.T) {
 	tr, _, c := setup(t)
 	ctx := context.Background()
-	step := func(r telegram.Reply, prefix, buttons string) {
+	step := func(r telegram.Reply, prefix, buttons string) telegram.Reply {
 		t.Helper()
-		if !strings.HasPrefix(r.Text, prefix) || buttonsOf(r) != buttons {
-			t.Errorf("reply = %q with %q, want %q with %q", r.Text, buttonsOf(r), prefix, buttons)
+		if !strings.HasPrefix(r.Text, prefix) || labels(r) != buttons {
+			t.Errorf("reply = %q with %q, want %q with %q", r.Text, labels(r), prefix, buttons)
 		}
+		return r
 	}
 
-	step(c.Answer(ctx, "/add"), "Add listing, step 1 of 4: send the WhatsApp number, such as 081234567890.", "Cancel=add:cancel")
-	step(c.Answer(ctx, "0812 3456 7890"), "Step 2 of 4: house type?", "Kost=add:kost Kontrakan=add:kontrakan Cancel=add:cancel")
-	step(c.Press(ctx, "add:kost"), "Step 3 of 4: send the monthly price, such as 1,2jt.", "No price=add:no-price Cancel=add:cancel")
-	step(c.Answer(ctx, "murah"), "That isn't a rupiah amount. Step 3 of 4:", "No price=add:no-price Cancel=add:cancel")
-	step(c.Answer(ctx, "1,2jt"), "Step 4 of 4: send a note about the place.", "No note=add:no-note Cancel=add:cancel")
-	step(c.Answer(ctx, "dekat stasiun Tebet"), "Add this to the Inbox?\nRp 1.200.000 · kost · +6281234567890 · dekat stasiun Tebet", "Add to Inbox=add:save Cancel=add:cancel")
-	step(c.Press(ctx, "add:save"), "Added +6281234567890 to the Inbox.", "Queue +6281234567890=queue:+6281234567890")
+	step(c.Answer(ctx, "/add"), "Add listing, step 1 of 4: send the WhatsApp number, such as 081234567890.", "Cancel")
+	houseType := step(c.Answer(ctx, "0812 3456 7890"), "Step 2 of 4: house type?", "Kost, Kontrakan, Cancel")
+	price := step(tap(t, c, houseType, "Kost"), "Step 3 of 4: send the monthly price, such as 1,2jt.", "No price, Cancel")
+	step(tap(t, c, houseType, "Kontrakan"), "That button is out of date. Step 3 of 4:", "No price, Cancel")
+	step(c.Answer(ctx, "   "), "Send the answer as text. Step 3 of 4:", "No price, Cancel")
+	step(c.Answer(ctx, "murah"), "That isn't a rupiah amount. Step 3 of 4:", "No price, Cancel")
+	step(c.Answer(ctx, "1,2jt"), "Step 4 of 4: send a note about the place.", "No note, Cancel")
+	step(tap(t, c, price, "No price"), "That button is out of date. Step 4 of 4:", "No note, Cancel")
+	confirm := step(c.Answer(ctx, "dekat stasiun Tebet"), "Add this to the Inbox?\nRp 1.200.000 · kost · +6281234567890 · dekat stasiun Tebet", "Add to Inbox, Cancel")
+	added := step(tap(t, c, confirm, "Add to Inbox"), "Added +6281234567890 to the Inbox.", "Queue +6281234567890")
+	if buttonsOf(added) != "Queue +6281234567890=queue:+6281234567890" {
+		t.Errorf("queue button = %q", buttonsOf(added))
+	}
 
 	in, err := tr.Inbox(ctx, 1_300_000)
 	if err != nil {
@@ -437,13 +468,13 @@ func TestAddWalksFourStepsToTheInbox(t *testing.T) {
 	if len(in.InBudget) != 1 || in.InBudget[0].Listings[0].Price != 1_200_000 || in.InBudget[0].Listings[0].Note != "dekat stasiun Tebet" || in.InBudget[0].Listings[0].Source != "manual" {
 		t.Errorf("inbox = %+v, want the manual 1.2jt kost with its note", in.InBudget)
 	}
-	if again := c.Press(ctx, "add:save"); again.Text != "That form is no longer open. Send /add to start again." {
+	if again := tap(t, c, confirm, "Add to Inbox"); again.Text != "That form is no longer open. Send /add to start again." {
 		t.Errorf("a second save = %q", again.Text)
 	}
 }
 
 func TestAddAsksAgainOnABadNumberAndEndsOnACommandOrCancel(t *testing.T) {
-	_, _, c := setup(t)
+	tr, _, c := setup(t)
 	ctx := context.Background()
 	c.Answer(ctx, "/add")
 	if bad := c.Answer(ctx, "12345"); !strings.HasPrefix(bad.Text, "That isn't an Indonesian mobile number. Add listing, step 1 of 4:") {
@@ -455,39 +486,61 @@ func TestAddAsksAgainOnABadNumberAndEndsOnACommandOrCancel(t *testing.T) {
 	if after := c.Answer(ctx, "081234567890"); !strings.HasPrefix(after.Text, "Commands:") {
 		t.Errorf("a number after the form ended = %q, want the command list", after.Text)
 	}
-	c.Answer(ctx, "/add")
-	if cancelled := c.Press(ctx, "add:cancel"); cancelled.Text != "Add listing cancelled." {
+
+	first := c.Answer(ctx, "/add")
+	if cancelled := tap(t, c, first, "Cancel"); cancelled.Text != "Add listing cancelled." {
 		t.Errorf("Cancel = %q", cancelled.Text)
 	}
-	if stale := c.Press(ctx, "add:kost"); stale.Text != "That form is no longer open. Send /add to start again." {
-		t.Errorf("a stale form button = %q", stale.Text)
+
+	c.Answer(ctx, "/add")
+	c.Answer(ctx, "081111111111")
+	if typed := c.Answer(ctx, "kontrakan"); !strings.HasPrefix(typed.Text, "Step 3 of 4:") {
+		t.Errorf("a typed house type = %q, want step 3", typed.Text)
+	}
+	c.Answer(ctx, "1jt")
+	oldConfirm := c.Answer(ctx, "rumah lama")
+	c.Answer(ctx, "/add")
+	c.Answer(ctx, "082222222222")
+	if stale := tap(t, c, oldConfirm, "Add to Inbox"); stale.Text != "That form is no longer open. Send /add to start again." {
+		t.Errorf("an earlier form's Add to Inbox = %q", stale.Text)
+	}
+	if in, err := tr.Inbox(ctx, 1_300_000); err != nil || len(in.InBudget)+len(in.UnknownPrice) != 0 {
+		t.Errorf("inbox after the stale tap = %+v, %v; want nothing added", in, err)
 	}
 }
 
 func TestAddSaysWhenTheInboxCannotShowTheNumber(t *testing.T) {
 	tr, _, c := setup(t)
 	ctx := context.Background()
-	chatted := mustPhone(t, "081111111111")
-	if err := tr.RecordKnownChats(ctx, []tracker.Phone{chatted}); err != nil {
+	if err := tr.RecordKnownChats(ctx, []tracker.Phone{mustPhone(t, "081111111111")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.AddListing(ctx, tracker.Listing{Phone: mustPhone(t, "083333333333"), Source: "manual", HouseType: tracker.Kost}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Approve(ctx, mustPhone(t, "083333333333")); err != nil {
 		t.Fatal(err)
 	}
 	add := func(number, price string) telegram.Reply {
 		c.Answer(ctx, "/add")
-		c.Answer(ctx, number)
-		c.Press(ctx, "add:kontrakan")
+		r := tap(t, c, c.Answer(ctx, number), "Kontrakan")
 		if price == "" {
-			c.Press(ctx, "add:no-price")
+			r = tap(t, c, r, "No price")
 		} else {
-			c.Answer(ctx, price)
+			r = c.Answer(ctx, price)
 		}
-		c.Press(ctx, "add:no-note")
-		return c.Press(ctx, "add:save")
+		return tap(t, c, tap(t, c, r, "No note"), "Add to Inbox")
 	}
 
-	if got := add("081111111111", ""); got.Text != "+6281111111111 already chats with you, so it is now a Contact reached by you, with no Opener." || len(got.Buttons) != 0 {
-		t.Errorf("adding a number you chat with = %q with %q", got.Text, buttonsOf(got))
+	for number, want := range map[string]string{
+		"081111111111": "+6281111111111 already chats with you, so it is now a Contact reached by you, with no Opener.",
+		"083333333333": "Added the listing to +6283333333333, which is already a Contact (queued).",
+	} {
+		if got := add(number, ""); got.Text != want || len(got.Buttons) != 0 {
+			t.Errorf("adding %s = %q with %q, want %q", number, got.Text, labels(got), want)
+		}
 	}
 	if got := add("082222222222", "2jt"); got.Text != "Added +6282222222222. Its price is over the Budget of Rp 1.300.000, so the Inbox hides it." || len(got.Buttons) != 0 {
-		t.Errorf("adding an over-budget number = %q with %q", got.Text, buttonsOf(got))
+		t.Errorf("adding an over-budget number = %q with %q", got.Text, labels(got))
 	}
 }
