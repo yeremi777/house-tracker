@@ -35,7 +35,7 @@ make pair NUMBER=08xxxxxxxxxx  # your own number; enter the code under Linked de
 make run                       # curate, then send and watch; Ctrl+C stops it
 ```
 
-Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from a phone in the same VPN, while it runs. `make` lists every command.
+Open `http://127.0.0.1:8080` on the laptop, or `http://10.10.0.39:8080` from any other device on the same VPN, while it runs. `make` lists every command.
 
 ## Cost
 
