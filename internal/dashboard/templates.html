@@ -38,6 +38,8 @@ h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted); font-weight: 600
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; align-items: start; }
 .cards > .card { margin: 0; }
 .cards > p { grid-column: 1 / -1; margin: 0; }
+.cards.fill { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+p { max-width: 75ch; }
 .note.clamped { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 button.more { background: none; border: 0; padding: 2px 0; color: var(--accent); font-weight: 600; }
 .row { display: flex; gap: 12px; align-items: flex-start; }
@@ -74,20 +76,31 @@ a { color: var(--accent); }
 #live.show { display: block; }
 </style>
 <script>
+// fitNote cuts a note to four lines and shows its button only while the text is longer than that.
+function fitNote(note) {
+  const more = note.nextElementSibling;
+  if (note.dataset.open) return;
+  note.classList.add("clamped");
+  more.hidden = note.scrollHeight <= note.clientHeight + 1;
+  note.classList.toggle("clamped", !more.hidden);
+}
+const noteSizes = new ResizeObserver(entries => entries.forEach(entry => fitNote(entry.target)));
 function clampNotes() {
   document.querySelectorAll(".note:not([data-clamp])").forEach(note => {
     note.dataset.clamp = "";
-    note.classList.add("clamped");
-    if (note.scrollHeight <= note.clientHeight + 1) {
-      note.classList.remove("clamped");
-      return;
-    }
     const more = document.createElement("button");
     more.type = "button";
     more.className = "more";
     more.textContent = "Show more";
-    more.onclick = () => { more.textContent = note.classList.toggle("clamped") ? "Show more" : "Show less"; };
+    more.onclick = () => {
+      const open = !note.dataset.open;
+      if (open) note.dataset.open = "1"; else delete note.dataset.open;
+      note.classList.toggle("clamped", !open);
+      more.textContent = open ? "Show less" : "Show more";
+    };
     note.after(more);
+    fitNote(note);
+    noteSizes.observe(note);
   });
 }
 document.addEventListener("DOMContentLoaded", clampNotes);
@@ -205,7 +218,7 @@ new EventSource("/events").addEventListener("change", () => document.getElementB
   <p class="muted">Nothing is fetched until you press Curate now. Only the Sources that are on take part, and Telegram gets a summary when the Curation ends.</p>
   {{range .Errors}}<p class="error">{{.}}</p>{{end}}
   <section id="sources"><h2>Sources</h2>
-  <div class="cards">
+  <div class="cards fill">
   {{range .Sources}}
   <div class="card row source">
     <div class="grow">
