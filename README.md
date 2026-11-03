@@ -21,17 +21,19 @@ You run it on your laptop. It collects listings from Facebook groups and Threads
 3. **Inbox.** The dashboard lists the offers against your budget. Offers with a WhatsApp number wait for your approval. Offers without one show their post link, for you to follow up yourself.
 4. **Opener.** Approved owners receive one message, `halo selamat <pagi|siang|sore|malam>, saya mau bertanya soal <kost|kontrakan>?`, with the greeting set by the WIB hour and the house type set by the post.
 5. **Replies.** Every reply sends a Telegram alert. A reminder repeats every 30 minutes while an owner waits on you. Replies that arrive while the tracker is off come as one summary when it starts.
+6. **Telegram commands.** `/waiting`, `/chats`, and `/inbox` answer from Telegram while the tracker runs.
 
-## What it does
+## Phases
 
-| Phase | Behavior |
+| Phase | In one line |
 |---|---|
-| 1. WhatsApp core | Links your number as a WhatsApp device and sends one Opener per owner, at most 20 a day, 1 to 3 minutes apart, between 08:00 and 20:00 WIB. It records every message, saves shared locations and Maps links, never marks messages as read, and alerts you on Telegram. |
-| 2. Inbox and dashboard | A local page at `http://127.0.0.1:8080` with the Inbox, your budget, manual listings, approval, and live conversations. |
-| 3. Curation | Takes new posts first, remembers every post it has seen, and stops at each Source's limit. |
-| 4. Facebook and classifier | Reads public Facebook groups and classifies their posts. Offers without a WhatsApp number become link-only listings. |
-| 5. Threads | Searches Threads by keyword and classifies the posts the same way. |
-| 6. Google Maps | Searches Google Places by area for kost or kontrakan with a phone number. It is off until a Places key is set. |
+| [1. WhatsApp core](docs/phases/1-whatsapp-core.md) | Sends one Opener per owner from your number and alerts you on every reply. |
+| [2. Inbox and dashboard](docs/phases/2-inbox-and-dashboard.md) | A local page to approve owners by budget and follow conversations. |
+| [3. Curation](docs/phases/3-curation.md) | Reads only new posts each run, up to a limit per Source. |
+| [4. Facebook and the classifier](docs/phases/4-facebook-and-classifier.md) | Reads public groups and keeps real kost and kontrakan offers. |
+| [5. Threads](docs/phases/5-threads.md) | Searches Threads by keyword. |
+| [6. Google Maps](docs/phases/6-google-maps.md) | Searches Google Places by area; off until a key is set. |
+| [7. Telegram commands](docs/phases/7-telegram-commands.md) | `/waiting`, `/chats`, `/inbox`, `/dashboard` from Telegram. |
 
 ## Setup
 
@@ -93,7 +95,8 @@ With Facebook and Threads on, the free Apify credit covers about 13 runs a month
 | `internal/social` | Facebook groups and Threads search |
 | `internal/places` | Google Places search |
 | `internal/llm` | Post classification through an OpenAI-compatible endpoint |
-| `internal/telegram` | Telegram alerts |
+| `internal/telegram` | Telegram alerts and command polling |
+| `internal/commands` | The answers to `/waiting`, `/chats`, `/inbox`, `/dashboard`, and `/help` |
 | `internal/dashboard` | The local web dashboard |
 
 Data lives in one SQLite file, `tracker.db`.
