@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -475,6 +476,31 @@ func TestEveryPageLinksEverySectionAndMarksItsOwn(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestListenWhenUpWaitsForAnAddressThatIsNotUp(t *testing.T) {
+	const down = "10.255.255.1:0"
+	if l, err := dashboard.Listen(down); err == nil {
+		l.Close()
+		t.Skipf("%s is up on this machine", down)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if l, err := dashboard.ListenWhenUp(ctx, down, 10*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		if l != nil {
+			l.Close()
+		}
+		t.Fatalf("ListenWhenUp(%q) = %v, want it to wait until the context ends", down, err)
+	}
+
+	if _, err := dashboard.ListenWhenUp(context.Background(), "8.8.8.8:8080", time.Hour); err == nil || errors.Is(err, context.Canceled) {
+		t.Errorf("ListenWhenUp on a public IP = %v, want the refusal at once", err)
+	}
+	l, err := dashboard.ListenWhenUp(context.Background(), "127.0.0.1:0", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
 }
 
 func TestWhereNamesWhoCanOpenAnAddress(t *testing.T) {

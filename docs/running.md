@@ -32,7 +32,7 @@ A Source without its keys shows as unavailable on the Curation page and in `/cur
 |---|---|
 | `database` | The SQLite file |
 | `send` | Daily cap, gap between Openers, typing pause, send window, Queue poll interval |
-| `dashboard` | Addresses (loopback or private IPs, such as `127.0.0.1` and the VPN IP) and default Budget |
+| `dashboard` | Addresses (loopback or private IPs, such as `127.0.0.1` and the VPN IP) and default Budget. An address that is down at start, such as the VPN IP while the VPN is off, opens once it comes up; at least one must be up at start. |
 | `curation.limits` | New posts read per Curation for each Source |
 | `curation.max_age` | The oldest post a Curation reads, such as `72h`; Facebook also fetches only posts newer than each group's last fetch |
 | `facebook` | Public group URLs and posts per group |

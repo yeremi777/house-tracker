@@ -28,14 +28,14 @@ type DashboardLink struct {
 
 // Commands answers the operator's chat commands from the tracker.
 type Commands struct {
-	tracker   *tracker.Tracker
-	curator   *tracker.Curator
-	budget    int64
-	dashboard []DashboardLink
+	tracker *tracker.Tracker
+	curator *tracker.Curator
+	budget  int64
 
-	mu      sync.Mutex
-	form    *addForm
-	formSeq int
+	mu        sync.Mutex
+	dashboard []DashboardLink
+	form      *addForm
+	formSeq   int
 }
 
 const shown = 5
@@ -64,6 +64,13 @@ func New(tr *tracker.Tracker, budget int64, dashboard []DashboardLink, curator *
 	}
 	// Form ids start at the start-up second, so a form button left over from an earlier run never matches a new form.
 	return &Commands{tracker: tr, curator: curator, budget: budget, dashboard: dashboard, formSeq: int(time.Now().Unix())}, nil
+}
+
+// ShowDashboardLink adds a dashboard address that came up after start, such as the VPN IP once the VPN connects.
+func (c *Commands) ShowDashboardLink(l DashboardLink) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dashboard = append(c.dashboard, l)
 }
 
 // dashboardLinks lists each dashboard address on its own line with who can open it.
