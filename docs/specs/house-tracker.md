@@ -9,7 +9,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 - No message from the service other than the Opener: no follow-ups, no auto-replies, no read receipts.
 - No Opener without the operator's approval in the Inbox.
 - No scheduler or background daemon: nothing runs while the operator has not started the service.
-- No dashboard reachable from outside the laptop, and no dashboard login.
+- No dashboard reachable beyond the laptop and its VPN, and no dashboard login.
 - No second language in the codebase; Go only.
 - No paid LLM required; the default configuration runs on a free tier.
 
