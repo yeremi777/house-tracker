@@ -27,10 +27,10 @@ import (
 const usage = `usage:
   tracker [-config config.json] pair <your number>            link your WhatsApp as a device
   tracker [-config config.json] send <number> <kost|kontrakan> queue an Opener
-  tracker [-config config.json] run [--limit fb=30,threads=10] curate listings, send queued Openers, watch replies
+  tracker [-config config.json] run [--limit fb=30,threads=30] curate listings, send queued Openers, watch replies
 
-run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, GOOGLE_PLACES_API_KEY for the maps source,
-and APIFY_TOKEN with LLM_API_KEY for the fb and threads sources, from the environment.`
+run reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, APIFY_TOKEN with LLM_API_KEY for the fb and
+threads sources, and GOOGLE_PLACES_API_KEY for the maps source, from the environment.`
 
 func main() {
 	configPath := flag.String("config", "config.json", "path to the settings file")
@@ -173,50 +173,35 @@ func run(ctx context.Context, db *sql.DB, tr *tracker.Tracker, cfg config, args 
 	return err
 }
 
-// curationSources builds the enabled Sources and the post classifier; a Source without its settings is off and says so.
+// curationSources builds the enabled Sources, in curation order, and the post classifier;
+// a Source without its settings is off and says so.
 func curationSources(cfg config) ([]tracker.Source, tracker.Classifier, error) {
 	var sources []tracker.Source
-	mapsSrc, err := mapsSource(cfg)
-	if err != nil {
-		return nil, nil, err
-	}
-	if mapsSrc != nil {
-		sources = append(sources, mapsSrc)
-	}
 	classifier, err := postClassifier(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	token := os.Getenv("APIFY_TOKEN")
 	if socialOn("fb", len(cfg.Facebook.Groups) > 0, "facebook.groups", token, classifier) {
-		groups := make([]social.Group, len(cfg.Facebook.Groups))
-		for i, g := range cfg.Facebook.Groups {
-			houseType, err := tracker.ParseHouseType(g.HouseType)
-			if err != nil {
-				return nil, nil, fmt.Errorf("facebook group %s: %w", g.URL, err)
-			}
-			groups[i] = social.Group{URL: g.URL, HouseType: houseType}
-		}
-		fb, err := social.NewFacebook("https://api.apify.com", token, groups, cfg.Facebook.PostsPerGroup)
+		fb, err := social.NewFacebook("https://api.apify.com", token, cfg.Facebook.Groups, cfg.Facebook.PostsPerGroup)
 		if err != nil {
 			return nil, nil, fmt.Errorf("fb source: %w", err)
 		}
 		sources = append(sources, fb)
 	}
 	if socialOn("threads", len(cfg.Threads.Keywords) > 0, "threads.keywords", token, classifier) {
-		keywords := make([]social.Keyword, len(cfg.Threads.Keywords))
-		for i, k := range cfg.Threads.Keywords {
-			houseType, err := tracker.ParseHouseType(k.HouseType)
-			if err != nil {
-				return nil, nil, fmt.Errorf("threads keyword %q: %w", k.Keyword, err)
-			}
-			keywords[i] = social.Keyword{Text: k.Keyword, HouseType: houseType}
-		}
-		th, err := social.NewThreads("https://api.apify.com", token, keywords, cfg.Threads.PostsPerKeyword)
+		th, err := social.NewThreads("https://api.apify.com", token, cfg.Threads.Keywords, cfg.Threads.PostsPerKeyword)
 		if err != nil {
 			return nil, nil, fmt.Errorf("threads source: %w", err)
 		}
 		sources = append(sources, th)
+	}
+	mapsSrc, err := mapsSource(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	if mapsSrc != nil {
+		sources = append(sources, mapsSrc)
 	}
 	return sources, classifier, nil
 }
@@ -228,12 +213,12 @@ func mapsSource(cfg config) (*places.Source, error) {
 		return nil, nil
 	}
 	var queries []places.Query
-	for _, raw := range cfg.Curation.HouseTypes {
+	for _, raw := range cfg.Maps.HouseTypes {
 		houseType, err := tracker.ParseHouseType(raw)
 		if err != nil {
-			return nil, fmt.Errorf("curation house_types: %w", err)
+			return nil, fmt.Errorf("maps house_types: %w", err)
 		}
-		for _, area := range cfg.Curation.Areas {
+		for _, area := range cfg.Maps.Areas {
 			queries = append(queries, places.Query{HouseType: houseType, Area: area})
 		}
 	}

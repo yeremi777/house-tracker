@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,8 +66,8 @@ func TestShippedConfigCuratesKostOnGoogleMaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Curation.Areas) == 0 || len(cfg.Curation.HouseTypes) != 1 || cfg.Curation.HouseTypes[0] != "kost" || cfg.Curation.Limits["maps"] != 20 {
-		t.Errorf("curation = %+v, want areas, kost only, and a maps limit of 20", cfg.Curation)
+	if len(cfg.Maps.Areas) == 0 || len(cfg.Maps.HouseTypes) != 1 || cfg.Maps.HouseTypes[0] != "kost" || cfg.Curation.Limits["maps"] != 20 {
+		t.Errorf("maps = %+v with limits %v, want areas, kost only, and a maps limit of 20", cfg.Maps, cfg.Curation.Limits)
 	}
 }
 
@@ -101,13 +102,13 @@ func TestShippedConfigReadsFacebookThroughAFreeModel(t *testing.T) {
 	}
 }
 
-func TestShippedConfigLeavesThreadsOffUntilKeywordsAreListed(t *testing.T) {
+func TestShippedConfigSearchesThreadsForKost(t *testing.T) {
 	cfg, err := loadConfig("../../config.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Threads.Keywords) != 0 || cfg.Threads.PostsPerKeyword != 10 || cfg.Curation.Limits["threads"] != 10 {
-		t.Errorf("threads = %+v with limit %d, want no keywords, 10 posts per keyword and a limit of 10", cfg.Threads, cfg.Curation.Limits["threads"])
+	if !slices.Equal(cfg.Threads.Keywords, []string{"kost jakarta selatan", "kost jakarta"}) || cfg.Threads.PostsPerKeyword != 10 || cfg.Curation.Limits["threads"] != 30 {
+		t.Errorf("threads = %+v with limit %d, want the two kost keywords, 10 posts per keyword and a limit of 30", cfg.Threads, cfg.Curation.Limits["threads"])
 	}
 	if got, err := parseLimits("threads=5", cfg.Curation.Limits); err != nil || got["threads"] != 5 {
 		t.Errorf("parseLimits(threads=5) = %v, %v", got, err)

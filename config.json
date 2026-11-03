@@ -20,25 +20,27 @@
     "budget": 1300000
   },
   "curation": {
-    "areas": ["Tebet", "Setiabudi", "Mampang Prapatan", "Pancoran"],
-    "house_types": ["kost"],
     "limits": {
-      "maps": 20,
       "fb": 30,
-      "threads": 10
+      "threads": 30,
+      "maps": 20
     }
   },
   "facebook": {
     "groups": [
-      {"url": "https://www.facebook.com/groups/1115221459440605", "house_type": "kost"},
-      {"url": "https://www.facebook.com/groups/217816678089235", "house_type": "kost"},
-      {"url": "https://www.facebook.com/groups/440638535047205", "house_type": "kontrakan"}
+      "https://www.facebook.com/groups/1115221459440605",
+      "https://www.facebook.com/groups/217816678089235",
+      "https://www.facebook.com/groups/440638535047205"
     ],
     "posts_per_group": 10
   },
   "threads": {
-    "keywords": [],
+    "keywords": ["kost jakarta selatan", "kost jakarta"],
     "posts_per_keyword": 10
+  },
+  "maps": {
+    "areas": ["Tebet", "Setiabudi", "Mampang Prapatan", "Pancoran"],
+    "house_types": ["kost"]
   },
   "llm": {
     "base_url": "https://openrouter.ai/api/v1",
