@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -319,5 +320,20 @@ func TestConversationsMarkContactsYouChattedByHand(t *testing.T) {
 
 	if page := get(t, srv, "/conversations"); !strings.Contains(page, "+6281234567890") || !strings.Contains(page, "by you") {
 		t.Errorf("conversations page misses the contact chatted by hand:\n%s", page)
+	}
+}
+
+func TestWhereNamesWhoCanOpenAnAddress(t *testing.T) {
+	for addr, want := range map[string]string{
+		"127.0.0.1:8080":  "the local machine",
+		"10.10.0.39:8080": "other devices over the VPN",
+	} {
+		a, err := net.ResolveTCPAddr("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dashboard.Where(a); got != want {
+			t.Errorf("Where(%s) = %q, want %q", addr, got, want)
+		}
 	}
 }

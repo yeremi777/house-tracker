@@ -72,7 +72,7 @@ A Go service, started by hand on the operator's laptop, that curates kost and ko
 ### Telegram commands
 - AC-34: While `tracker run` runs, the Telegram bot answers `/waiting`, `/chats`, `/inbox`, `/dashboard`, and `/help` from the configured chat only, ignores every other chat, and sets these commands as its menu.
 - AC-35: `/waiting` lists the Contacts Waiting on you with a `wa.me` link each; `/chats` lists the latest Contacts with their state; `/inbox` gives the count of each Inbox section and the in-budget and link-only Listings with their post links.
-- AC-36: `/dashboard` answers with the dashboard address and says that it opens on the laptop that runs the tracker or over its VPN; any other text gets the command list.
+- AC-36: `/dashboard` lists each dashboard address on its own line with who can open it, the local machine or other devices over the VPN; any other text gets the command list.
 
 ### Google Maps
 - AC-22: The Places Source turns a Text Search for each configured area and house type into Listings with the place's phone number and Maps link, keyed by `place_id`.

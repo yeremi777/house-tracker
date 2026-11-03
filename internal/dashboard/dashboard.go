@@ -69,6 +69,14 @@ func Listen(addr string) (net.Listener, error) {
 	return net.Listen("tcp", addr)
 }
 
+// Where names who can open the dashboard at addr: the local machine for a loopback address, VPN devices otherwise.
+func Where(addr net.Addr) string {
+	if tcp, ok := addr.(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
+		return "the local machine"
+	}
+	return "other devices over the VPN"
+}
+
 func (d *dashboard) render(w http.ResponseWriter, status int, page string, data any) {
 	var b strings.Builder
 	if err := d.pages.ExecuteTemplate(&b, page, data); err != nil {
