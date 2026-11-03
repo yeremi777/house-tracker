@@ -111,3 +111,13 @@ func TestNewRefusesMissingSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyShowsTheUpstreamReasonBehindAProviderError(t *testing.T) {
+	srv := server(t, 429, `{"error": {"message": "Provider returned error", "code": 429, "metadata": {"raw": "google/gemma-4-31b-it:free is temporarily rate-limited upstream."}}}`, nil)
+
+	_, err := classifier(t, srv).Classify(context.Background(), posts(t))
+
+	if err == nil || !strings.Contains(err.Error(), "Provider returned error") || !strings.Contains(err.Error(), "rate-limited upstream") {
+		t.Errorf("error = %v, want the provider message and its upstream reason", err)
+	}
+}

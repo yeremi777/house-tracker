@@ -175,7 +175,10 @@ func (c *Classifier) complete(ctx context.Context, user string) (string, error) 
 			} `json:"message"`
 		} `json:"choices"`
 		Error *struct {
-			Message string `json:"message"`
+			Message  string `json:"message"`
+			Metadata struct {
+				Raw string `json:"raw"`
+			} `json:"metadata"`
 		} `json:"error"`
 	}
 	decodeErr := json.Unmarshal(payload, &out)
@@ -183,6 +186,9 @@ func (c *Classifier) complete(ctx context.Context, user string) (string, error) 
 		message := string(payload)
 		if decodeErr == nil && out.Error != nil {
 			message = out.Error.Message
+			if out.Error.Metadata.Raw != "" {
+				message += ": " + out.Error.Metadata.Raw
+			}
 		}
 		return "", fmt.Errorf("llm: %d %s", resp.StatusCode, message)
 	}
