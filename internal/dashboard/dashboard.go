@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"log"
 	"maps"
-	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -154,7 +153,7 @@ type inboxPage struct {
 func (d *dashboard) inbox(w http.ResponseWriter, r *http.Request) {
 	budget := d.budget
 	if raw := r.URL.Query().Get("budget"); raw != "" {
-		p, err := parsePrice(raw)
+		p, err := tracker.ParsePrice(raw)
 		if err != nil || p == 0 {
 			http.Error(w, fmt.Sprintf("budget %q is not a rupiah amount", raw), http.StatusBadRequest)
 			return
@@ -408,7 +407,7 @@ func (f listingForm) listing() (tracker.Listing, error) {
 	if err != nil {
 		return tracker.Listing{}, err
 	}
-	price, err := parsePrice(f.Price)
+	price, err := tracker.ParsePrice(f.Price)
 	if err != nil {
 		return tracker.Listing{}, err
 	}
@@ -463,36 +462,6 @@ func (d *dashboard) events(w http.ResponseWriter, r *http.Request) {
 		}
 		flusher.Flush()
 	}
-}
-
-// parsePrice reads rupiah amounts such as "1.300.000" or "1,3jt"; empty means unknown.
-func parsePrice(raw string) (int64, error) {
-	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), " ", ""))
-	if s == "" {
-		return 0, nil
-	}
-	s = strings.TrimPrefix(s, "rp")
-	var rupiah int64
-	if number, ok := strings.CutSuffix(s, "juta"); ok || strings.HasSuffix(s, "jt") {
-		if !ok {
-			number = strings.TrimSuffix(s, "jt")
-		}
-		millions, err := strconv.ParseFloat(strings.ReplaceAll(number, ",", "."), 64)
-		if err != nil {
-			return 0, fmt.Errorf("price %q is not a rupiah amount", raw)
-		}
-		rupiah = int64(math.Round(millions * 1_000_000))
-	} else {
-		n, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "").Replace(s), 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("price %q is not a rupiah amount", raw)
-		}
-		rupiah = n
-	}
-	if rupiah <= 0 {
-		return 0, fmt.Errorf("price %q must be above zero", raw)
-	}
-	return rupiah, nil
 }
 
 func rupiah(n int64) string {
