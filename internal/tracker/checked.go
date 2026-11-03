@@ -38,17 +38,76 @@ func (t *Tracker) Skip(ctx context.Context, phone Phone) error {
 
 // Unskip puts a Skipped number back in the Inbox with all its Listings.
 func (t *Tracker) Unskip(ctx context.Context, phone Phone) error {
-	return errors.New("not implemented")
+	res, err := t.db.ExecContext(ctx, `DELETE FROM skipped_number WHERE phone = ?`, phone.e164)
+	if err != nil {
+		return fmt.Errorf("undo the skip of %s: %w", phone, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return fmt.Errorf("%s is not a skipped number", phone)
+	}
+	t.publish(phone)
+	return nil
 }
 
 // Reopen puts a done Link-only Listing back in the Inbox.
 func (t *Tracker) Reopen(ctx context.Context, id int64) error {
-	return errors.New("not implemented")
+	res, err := t.db.ExecContext(ctx, `UPDATE listing SET done_at = NULL WHERE id = ? AND phone IS NULL AND done_at IS NOT NULL`, id)
+	if err != nil {
+		return fmt.Errorf("reopen link-only listing %d: %w", id, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return fmt.Errorf("no done link-only listing %d", id)
+	}
+	t.publish(Phone{})
+	return nil
 }
 
 // Checked lists the Skipped numbers with their Listings and the done Link-only Listings.
 func (t *Tracker) Checked(ctx context.Context) (Checked, error) {
-	return Checked{}, errors.New("not implemented")
+	var c Checked
+	skipped, err := t.listings(ctx, `
+		SELECT `+listingColumns+`
+		FROM listing
+		WHERE phone IN (SELECT phone FROM skipped_number)
+		ORDER BY (SELECT skipped_at FROM skipped_number s WHERE s.phone = listing.phone) DESC, phone, discovered_at DESC, id`)
+	if err != nil {
+		return Checked{}, fmt.Errorf("read skipped numbers: %w", err)
+	}
+	for _, l := range skipped {
+		if n := len(c.Skipped); n == 0 || c.Skipped[n-1].Phone != l.Phone {
+			c.Skipped = append(c.Skipped, InboxEntry{Phone: l.Phone})
+		}
+		c.Skipped[len(c.Skipped)-1].Listings = append(c.Skipped[len(c.Skipped)-1].Listings, l)
+	}
+	if c.Done, err = t.listings(ctx, `
+		SELECT `+listingColumns+`
+		FROM listing
+		WHERE phone IS NULL AND done_at IS NOT NULL
+		ORDER BY done_at DESC, id DESC`); err != nil {
+		return Checked{}, fmt.Errorf("read done link-only listings: %w", err)
+	}
+	return c, nil
+}
+
+func (t *Tracker) listings(ctx context.Context, query string, args ...any) ([]Listing, error) {
+	rows, err := t.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var listings []Listing
+	for rows.Next() {
+		l, err := scanListing(rows)
+		if err != nil {
+			return nil, err
+		}
+		listings = append(listings, l)
+	}
+	return listings, rows.Err()
 }
 
 // DeleteChecked removes done Link-only Listings and every Listing of Skipped numbers; skips and Source items stay.

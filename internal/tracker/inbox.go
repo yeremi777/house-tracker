@@ -298,7 +298,7 @@ func (t *Tracker) Changes() (changes <-chan Phone, stop func()) {
 
 // linkOnlyInBudget lists the open Link-only Listings at or under budget, then the unpriced ones.
 func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]Listing, error) {
-	rows, err := t.db.QueryContext(ctx, `
+	listings, err := t.listings(ctx, `
 		SELECT `+listingColumns+`
 		FROM listing
 		WHERE phone IS NULL AND done_at IS NULL AND (price IS NULL OR price <= ?)
@@ -306,16 +306,7 @@ func (t *Tracker) linkOnlyInBudget(ctx context.Context, budget int64) ([]Listing
 	if err != nil {
 		return nil, fmt.Errorf("read link-only listings: %w", err)
 	}
-	defer rows.Close()
-	var listings []Listing
-	for rows.Next() {
-		l, err := scanListing(rows)
-		if err != nil {
-			return nil, err
-		}
-		listings = append(listings, l)
-	}
-	return listings, rows.Err()
+	return listings, nil
 }
 
 // MarkDone takes a Link-only Listing out of the Inbox once the operator has followed it up.

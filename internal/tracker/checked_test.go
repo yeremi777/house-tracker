@@ -47,3 +47,68 @@ func TestSkipRefusesANumberOutsideTheInbox(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckedListsWhatWasHandledAndUndoPutsItBack(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	skipped := h.list(t, "081111111111", tracker.Kost, 1_200_000)
+	h.list(t, "081111111111", tracker.Kontrakan, 0)
+	offer := &fakeClassifier{reply: func(tracker.PostToClassify) tracker.Classification {
+		return tracker.Classification{Kind: tracker.KindOffer}
+	}}
+	h.curateWith(t, []tracker.SourceItem{textItem("dm", "kost dm only")}, offer)
+	in, err := h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := in.LinkOnly[0].ID
+	if err := h.tracker.MarkDone(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tracker.Skip(ctx, skipped); err != nil {
+		t.Fatal(err)
+	}
+
+	checked, err := h.tracker.Checked(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checked.Skipped) != 1 || checked.Skipped[0].Phone != skipped || len(checked.Skipped[0].Listings) != 2 {
+		t.Errorf("skipped = %+v, want %s with its 2 listings", checked.Skipped, skipped)
+	}
+	if len(checked.Done) != 1 || checked.Done[0].URL != "https://facebook.com/dm" {
+		t.Errorf("done = %+v, want the dm post", checked.Done)
+	}
+
+	if err := h.tracker.Unskip(ctx, skipped); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tracker.Reopen(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	in, err = h.tracker.Inbox(ctx, 1_300_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.InBudget) != 1 || in.InBudget[0].Phone != skipped || len(in.InBudget[0].Listings) != 2 {
+		t.Errorf("in budget after undo = %+v, want %s with its 2 listings", in.InBudget, skipped)
+	}
+	if len(in.LinkOnly) != 1 || in.LinkOnly[0].ID != done {
+		t.Errorf("link-only after undo = %+v, want listing %d", in.LinkOnly, done)
+	}
+	if checked, err := h.tracker.Checked(ctx); err != nil || len(checked.Skipped)+len(checked.Done) != 0 {
+		t.Errorf("checked after undo = %+v, %v; want empty", checked, err)
+	}
+}
+
+func TestUndoRefusesWhatIsNotChecked(t *testing.T) {
+	h := newHarness(t, at(3, 9, 0), testPolicy())
+	ctx := context.Background()
+	open := h.list(t, "081111111111", tracker.Kost, 0)
+	if err := h.tracker.Unskip(ctx, open); err == nil {
+		t.Error("Unskip of a number never skipped succeeded, want error")
+	}
+	if err := h.tracker.Reopen(ctx, 9999); err == nil {
+		t.Error("Reopen of an unknown listing succeeded, want error")
+	}
+}
